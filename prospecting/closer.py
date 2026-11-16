@@ -72,9 +72,16 @@ AUTO_DOMAINS = ["intercom-mail.com","intercom.io","mailer-daemon","postmaster","
 STANDALONE_POS = {"sure","yes","yes!","sure!","ok","okay","yep","yeah","please","interested","definitely","absolutely"}
 STANDALONE_NEG = {"stop","no","unsubscribe","remove","pass","nope","no.","stop.","remove.","unsubscribe."}
 
-def strip_quote(text):
-    """Return only the NEW reply text, cutting off the quoted original message."""
+def strip_quote(text, strict=False):
+    """Return only the NEW reply text, cutting off the quoted original message.
+    strict=True: if everything was stripped, return "" instead of falling back to the full
+    text (the fallback is right for classify -- never silently drop a reply -- but wrong for
+    praise-matching, where full text includes OUR quoted email; see 11-13 Fajardo misfile)."""
     if not text: return ""
+    # HTML replies often arrive as ONE line -- normalize breaks to newlines so the
+    # line-based quote detection below actually gets lines (11-13 Fajardo misfile).
+    import html as _html
+    text = _html.unescape(re.sub(r"(?i)<\s*br\s*/?\s*>|</\s*(p|div|blockquote)\s*>", "\n", text))
     out = []
     for ln in text.replace("\r", "").split("\n"):
         low = ln.strip().lower()
@@ -86,10 +93,14 @@ def strip_quote(text):
             or (len(low) >= 8 and set(low) <= set("_-–—= "))          # underscore/dash separator line
             or "@meetwebblaze" in low or "@nowwebblaze" in low or "@getwebblaze" in low
             or "@appwebblaze" in low or "@hubwebblaze" in low or "@trywebblaze" in low
-            or "@hqwebblaze" in low or "@prowebblaze" in low or "zayden zukerman" in low):
+            or "@hqwebblaze" in low or "@prowebblaze" in low or "zayden zukerman" in low
+            or "<blockquote" in low                                   # start of an HTML-quoted original
+            or ("email again" in low and "stop" in low)):             # OUR opt-out boilerplate = quoted us
             break
         out.append(ln)
-    cleaned = "\n".join(out).strip()
+    cleaned = re.sub(r"<[^>]+>", " ", "\n".join(out))                 # drop residual html tags
+    cleaned = re.sub(r"[ \t]+", " ", cleaned).strip()
+    if strict: return cleaned
     return cleaned if cleaned else text.strip()   # fall back to full text if we stripped everything
 
 def classify(sender, subject, text):
@@ -129,7 +140,7 @@ def extract_praise(text):
     """Returns (matched_phrase, the_sentence_it_was_in) or (None, None). Operates on the same
     quote-stripped text classify() uses, so a praise line quoted FROM our own old email never
     counts -- only something the lead actually just wrote."""
-    reply = strip_quote(text)
+    reply = strip_quote(text, strict=True)   # no full-text fallback: quoted-only reply = no praise
     low = reply.lower()
     for phrase in PRAISE_PHRASES:
         if phrase not in low: continue
