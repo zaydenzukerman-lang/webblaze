@@ -52,7 +52,12 @@ POS = ["interested","yes please","i'd be interested","i would be interested","te
        "what would it cost","what's the cost","sounds good","let's do","let us do","please build","go ahead",
        "send me","i'd like","i would like","would like to see","let's talk","lets talk","give me a call",
        "call me","set up a call","yes i","yes, i","sure,","sure ","that would be great","love to see","yes, we can","yes we can",
-       "we can talk","can talk about","let's talk","lets talk","how much do you charge","how much is","what do you charge","send me"]
+       "we can talk","can talk about","let's talk","lets talk","how much do you charge","how much is","what do you charge","send me",
+       # 2026-11-19: buying-signal QUESTIONS (Dexa Glass "explain your process and pricing" got misfiled as auto
+       # because it opened "Thanks for reaching out"; Sherry Jones "And how would you do that?" matched nothing).
+       "pricing","your price","your rates","your fees","what does it cost","cost?","your process","explain your",
+       "how would you","how do you do","how does it work","how does that work","before scheduling","schedule a call",
+       "what's involved","what is involved","more info","more information","details"]
 # Definite automation — checked BEFORE positive (OOO replies often contain polite/positive-sounding words)
 AUTO_STRONG = ["automatic reply","auto reply","auto-reply","autoreply","out of office","out of the office",
         "on vacation","maternity leave","currently away","away from the office","away until","on leave",
@@ -122,7 +127,8 @@ def classify(sender, subject, text):
     if fw and len(fw) <= 3 and any(w in STANDALONE_POS for w in fw) and not any(w in STANDALONE_NEG for w in fw): return "positive"
     if any(k in low for k in AUTO_STRONG): return "auto" # definite OOO/bounce before positive
     if any(k in low for k in POS): return "positive"
-    if any(k in low for k in AUTO_SOFT): return "auto"
+    # Soft bot phrase + a QUESTION = a human asking us something, never auto-ignore it -> human review.
+    if any(k in low for k in AUTO_SOFT): return "ambiguous" if "?" in reply else "auto"
     return "ambiguous"
 
 # 2026-11-05 (Hermes): we have ZERO testimonials, so any real praise in a reply matters. These are
