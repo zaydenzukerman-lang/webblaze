@@ -51,13 +51,14 @@ NEG = ["opt out","opt-out","optout","don't email","dont email","do not email","d
 POS = ["interested","yes please","i'd be interested","i would be interested","tell me more","how much",
        "what would it cost","what's the cost","sounds good","let's do","let us do","please build","go ahead",
        "send me","i'd like","i would like","would like to see","let's talk","lets talk","give me a call",
-       "call me","set up a call","yes i","yes, i","sure,","sure ","that would be great","love to see","yes, we can","yes we can",
+       "call me","set up a call","yes i","yes, i","sure thing","sure, send","sure, let","that would be great","love to see","yes, we can","yes we can",
        "we can talk","can talk about","let's talk","lets talk","how much do you charge","how much is","what do you charge","send me",
        # 2026-11-19: buying-signal QUESTIONS (Dexa Glass "explain your process and pricing" got misfiled as auto
        # because it opened "Thanks for reaching out"; Sherry Jones "And how would you do that?" matched nothing).
        "pricing","your price","your rates","your fees","what does it cost","cost?","your process","explain your",
        "how would you","how do you do","how does it work","how does that work","before scheduling","schedule a call",
-       "what's involved","what is involved","more info","more information","details"]
+       "what's involved","what is involved","more info","more information","details",
+       "show me","let's see","lets see","happy to see","like to see"]
 # Definite automation — checked BEFORE positive (OOO replies often contain polite/positive-sounding words)
 AUTO_STRONG = ["automatic reply","auto reply","auto-reply","autoreply","out of office","out of the office",
         "on vacation","maternity leave","currently away","away from the office","away until","on leave",
@@ -67,7 +68,10 @@ AUTO_STRONG = ["automatic reply","auto reply","auto-reply","autoreply","out of o
         "has been received and is being reviewed","your request (","type your reply above this line","reply above this line",
         "i am currently checking and responding","within one business day","within 24 hours",
         "no longer with","please send all e-mails to","please send all emails to",
-        "this inbox is not closely monitored"]
+        "this inbox is not closely monitored",
+        # redirect bots (2026-11-23 AOS Center intake chat): "send business proposals to X"
+        "this chat is dedicated to","if you have a business proposal","business proposal or partnership inquiry",
+        "please email your information to","this inbox is dedicated to","this mailbox is dedicated to"]
 # Soft bot phrases — checked AFTER positive (so a real "yes, thanks for reaching out" still counts)
 AUTO_SOFT = ["thank you for contacting","thanks for reaching out","thanks for contacting","we will get back",
         "thank you for reaching out","thank you for emailing","we appreciate you contacting","get back in touch with you soon",
@@ -126,7 +130,9 @@ def classify(sender, subject, text):
     # one-word yes ("sure", "yes", "ok") on the first line = they want the preview
     if fw and len(fw) <= 3 and any(w in STANDALONE_POS for w in fw) and not any(w in STANDALONE_NEG for w in fw): return "positive"
     if any(k in low for k in AUTO_STRONG): return "auto" # definite OOO/bounce before positive
-    if any(k in low for k in POS): return "positive"
+    # Whole-word match (2026-11-23): "sure," used to fire inside "disclosure," in HIPAA footers -> AOS intake
+    # bot redirect got filed as a HOT LEAD. Phrases must start and end on a word boundary.
+    if any(re.search(r"(?<![a-z])" + re.escape(k.strip()) + r"(?![a-z])", low) for k in POS): return "positive"
     # Soft bot phrase + a QUESTION = a human asking us something, never auto-ignore it -> human review.
     if any(k in low for k in AUTO_SOFT): return "ambiguous" if "?" in reply else "auto"
     return "ambiguous"
