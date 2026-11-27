@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Watch Zayden's own Gmail (zayden@webblaze.io) for replies from leads.
+
+Why (2026-11-27): Chris Coles replied "Sure. Send me an invite for another call." on Nov 20 5:28pm and nobody saw it
+for 7 days. closer.py only reads the Instantly unibox, sequence.py only its own sequence leads, and my "watching" was a
+manual backlog line no session ran. This runs every 15 min (launchd com.webblaze.gmailwatch).
+
+A message is flagged when it's from a person (not automation) AND either:
+  - the sender's email or domain appears in LEAD-STATUS.md, or
+  - it replies to (In-Reply-To / References) a message we sent from this account.
+Flag = team.py task to head + email (Garbo) with the sender, subject and the new text. NEVER replies to anyone.
+Read-only: uses BODY.PEEK, so it never marks mail as read.
+
+  python3 gmail_watch.py            # normal run
+  python3 gmail_watch.py --dry      # show what it would flag, change nothing
+  python3 gmail_watch.py --seed     # mark everything currently in the inbox as already seen (first install)
+"""
+import email, imaplib, json, os, re, subprocess, sys, time
+from email.header import decode_header, make_header
+from email.utils import parseaddr
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+USER = "zayden@webblaze.io"
+PW = open(os.path.expanduser("~/.maya-gmail-pass")).read().strip()
+SEEN = os.path.join(HERE, ".gmail_watch_seen.json")
+LOG = os.path.join(HERE, "gmail_watch.log")
+LEADSTATUS = os.path.join(HERE, "LEAD-STATUS.md")
+TEAM = os.path.expanduser("~/claude-telegram-bot/team.py")
+LOOKBACK_DAYS = 14
+OUR_DOMAINS = ("webblaze.io", "meetwebblaze.com", "nowwebblaze.com", "appwebblaze.com", "getwebblaze.com",
+               "hubwebblaze.com", "trywebblaze.com", "hqwebblaze.com", "prowebblaze.com")
+AUTO_SENDERS = ("noreply", "no-reply", "donotreply", "mailer-daemon", "postmaster", "calendar-notification",
+                "notifications@", "dmarc", "@google.com", "@calendly.com", "@instantly.ai", "@freshbooks.com",
+                "@stripe.com", "@accounts.google.com")
+AUTO_SUBJECTS = ("accepted:", "declined:", "invitation:", "updated invitation", "report domain:", "dmarc",
+                 "delivery status notification", "undeliverable", "automatic reply", "out of office")
+
+
+def log(m):
+    line = "[%s] %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), m); print(line)
+    open(LOG, "a").write(line + "\n")
+
+
+def hdr(v):
+    try: return str(make_header(decode_header(v or "")))
+    except Exception: return v or ""
+
+
+def lead_keys():
+    txt = open(LEADSTATUS, encoding="utf-8").read().lower()
+    emails = set(re.findall(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", txt))
+    emails = {e for e in emails if not e.endswith(OUR_DOMAINS)}
+    domains = {e.split("@")[1] for e in emails}
+    free = {"gmail.com", "yahoo.com", "aol.com", "hotmail.com", "outlook.com", "icloud.com", "bellsouth.net", "comcast.net"}
+    return emails, domains - free
+
+
+def body_text(msg):
+    for part in msg.walk():
+        if part.get_content_type() == "text/plain":
+            try: return part.get_payload(decode=True).decode(part.get_content_charset() or "utf-8", "ignore")
+            except Exception: pass
+    for part in msg.walk():
+        if part.get_content_type() == "text/html":
+            try: return re.sub(r"<[^>]+>", " ", part.get_payload(decode=True).decode("utf-8", "ignore"))
+            except Exception: pass
+    return ""
+
+
+def new_text(t):
+    return re.split(r"\n\s*On .{5,160}wrote:|\n-{2,}\s*Original Message|\nFrom: ", t, maxsplit=1)[0].strip()
+
+
+def main():
+    dry, seed = "--dry" in sys.argv, "--seed" in sys.argv
+    seen = set(json.load(open(SEEN))) if os.path.exists(SEEN) else set()
+    emails, domains = lead_keys()
+    M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(USER, PW)
+    since = time.strftime("%d-%b-%Y", time.localtime(time.time() - LOOKBACK_DAYS * 86400))
+    M.select('"[Gmail]/Sent Mail"', readonly=True)
+    typ, data = M.search(None, "(SINCE %s)" % since)
+    our_mids = set()
+    for i in (data[0].split() if data and data[0] else []):
+        typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+        m = re.search(rb"<[^>]+>", d[0][1]);
+        if m: our_mids.add(m.group(0).decode().lower())
+    M.select("INBOX", readonly=True)
+    typ, data = M.search(None, "(SINCE %s)" % since)
+    flagged = []
+    for i in (data[0].split() if data and data[0] else []):
+        typ, d = M.fetch(i, "(BODY.PEEK[])")
+        msg = email.message_from_bytes(d[0][1])
+        mid = (msg.get("Message-ID") or "").strip().lower()
+        if not mid or mid in seen: continue
+        seen.add(mid)
+        if seed: continue
+        frm = parseaddr(msg.get("From") or "")[1].lower()
+        subj = hdr(msg.get("Subject"))
+        if not frm or frm.endswith(OUR_DOMAINS) or any(a in frm for a in AUTO_SENDERS): continue
+        if any(subj.lower().startswith(a) or a in subj.lower() for a in AUTO_SUBJECTS): continue
+        refs = " ".join([msg.get("In-Reply-To") or "", msg.get("References") or ""]).lower()
+        is_reply = any(r in our_mids for r in re.findall(r"<[^>]+>", refs))
+        in_status = frm in emails or frm.split("@")[-1] in domains
+        if not (is_reply or in_status): continue
+        why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("reply to our email", is_reply)) if ok)
+        flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:700], why))
+    M.logout()
+    for frm, subj, date, text, why in flagged:
+        (print if dry else log)("FLAG %s | %s | %s | %s" % (frm, subj, date, why))
+        task = ("New reply in ZAYDEN'S GMAIL (zayden@webblaze.io), not Instantly. From: %s | Subject: %s | Date: %s | Why flagged: %s.\n"
+                "Their new text:\n%s\n\nCheck LEAD-STATUS for this lead's rules before acting. Do not send anything without the usual OK."
+                % (frm, subj, date, why, text))
+        if not dry:
+            for who in ("head", "email"):
+                try: subprocess.run(["python3", TEAM, "ask", who, task], capture_output=True, timeout=60)
+                except Exception as e: log("team.py %s failed: %s" % (who, e))
+    if dry:
+        print("DRY: would flag %d message(s); seen-set NOT saved" % len(flagged)); return
+    json.dump(sorted(seen), open(SEEN, "w"))
+    log("%s: %d flagged, %d seen total" % ("seeded" if seed else "checked", len(flagged), len(seen)))
+
+
+if __name__ == "__main__":
+    main()
