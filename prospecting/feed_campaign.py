@@ -23,6 +23,7 @@ MASTER = os.path.join(HERE, "leads_maps_master.csv")
 FED    = os.path.join(HERE, ".fed_emails")
 LOG    = os.path.join(HERE, "feeder.log")
 from site_audit import audit, hook, load_cache, CACHE
+import sys as _sys, os as _os; _sys.path.insert(0, _os.path.expanduser("~/webblaze/prospecting")); from suppression import is_suppressed
 MAX_PER_RUN = 1500     # safety cap per run
 
 def log(m):
@@ -30,6 +31,9 @@ def log(m):
     with open(LOG, "a", encoding="utf-8") as f: f.write(line + "\n")
 
 def api(path, method="GET", body=None):
+    # 2026-11-27: never re-upload a lead we deleted to free lead-cap slots (suppression_deleted.txt)
+    if path == "leads" and method == "POST" and isinstance(body, dict) and is_suppressed(body.get("email")):
+        return None, ("suppressed", "in suppression_deleted.txt (deleted 11-27), not re-uploaded")
     h = {"Authorization": "Bearer " + KEY, "User-Agent": UA}
     data = None
     if body is not None: h["Content-Type"] = "application/json"; data = json.dumps(body).encode()

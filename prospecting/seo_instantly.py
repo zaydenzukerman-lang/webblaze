@@ -11,6 +11,7 @@ Rules:
 - Instantly gets the business inbox (low bounce). The owner's first name, when known, goes in the greeting ("Hi Sean,").
 """
 import json, os, re, sys, time, unicodedata, urllib.request
+import sys as _sys, os as _os; _sys.path.insert(0, _os.path.expanduser("~/webblaze/prospecting")); from suppression import is_suppressed
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 K = open(os.path.expanduser("~/.instantly-key")).read().strip()
 H = {"Authorization": "Bearer " + K, "User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
@@ -20,6 +21,9 @@ LOADED = os.path.join(HERE, "seo", "instantly_loaded.json"); INDEX = os.path.joi
 
 
 def api(path, method="GET", body=None, tries=6):
+    # 2026-11-27: never re-upload a lead we deleted to free lead-cap slots (suppression_deleted.txt)
+    if path == "leads" and method == "POST" and isinstance(body, dict) and is_suppressed(body.get("email")):
+        return {"_error": "suppressed", "_body": "in suppression_deleted.txt (deleted 11-27), not re-uploaded"}
     for i in range(tries):
         try:
             r = urllib.request.urlopen(urllib.request.Request("https://api.instantly.ai/api/v2/" + path, data=json.dumps(body).encode() if body is not None else None, method=method, headers=H), timeout=60)
