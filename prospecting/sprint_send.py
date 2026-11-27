@@ -171,8 +171,9 @@ def main():
             continue
         if hm < WINDOW[0]: continue
         if hm >= WINDOW[1]:
-            st[t["id"]] = {"state": "held", "why": "missed 9-12 ET window"}
-            log("HOLD %s: missed the 9am-12pm ET window" % t["id"])
+            why_late = "missed 9-12 ET window" + (" (Cornifer's rank file never arrived)" if t.get("gmail") and not os.path.exists(CORNIFER_TIMUR) else "")
+            st[t["id"]] = {"state": "held", "why": why_late}
+            log("HOLD %s: %s" % (t["id"], why_late))
             if not dry: tell_head("SPRINT: %s touch to %s missed its 9am-12pm ET window today (Mac asleep/offline?). Holding, not sending late. Want it sent now?" % (t["id"], t["lead"]))
             continue
         try:
@@ -182,6 +183,8 @@ def main():
         if not ok and why == "ALREADY_SENT":      # a previous run sent it but didn't record it: record, never resend
             st[t["id"]] = {"state": "sent", "mid": "see thread", "at": now.isoformat(), "note": "found on thread (earlier run)"}
             log("SENT %s already on the thread; recorded, not resent" % t["id"]); continue
+        if not ok and why.startswith(("Cornifer's Monday rank file is missing", "Cornifer file is not from")):
+            log("WAIT %s: %s (will re-check every 15 min until noon ET)" % (t["id"], why)); continue
         if not ok:
             st[t["id"]] = {"state": "held", "why": why}; log("HOLD %s: %s" % (t["id"], why))
             if not dry: tell_head("SPRINT HOLD: %s touch to %s NOT sent: %s. If they replied, it's yours (don't auto-answer)." % (t["id"], t["lead"], why))
