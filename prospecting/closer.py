@@ -254,10 +254,11 @@ def main():
         try:
             import subprocess as _sp
             for sender, subject, snip in new_pos:
-                task = ("New WARM reply in Instantly from %s (subject: %s). They said: \"%s\". "
-                        "Handle it end to end per your AUTONOMY rules: read the full thread in the Instantly Unibox, "
-                        "reply in Zayden's voice, build + send a preview if they asked to see work, answer pricing if asked, "
-                        "and book the call. Only tell Zayden if money/contract, a call is booked, or you're blocked."
+                # 2026-11-30 (head's correction): this is an AUTOMATED alert from closer.py, NOT an order from head, and it
+                # must never authorize a client-facing send (THE TEN rule 7). New lead replies = draft -> head -> send on head's word.
+                task = ("AUTO ALERT from closer.py (a script, NOT head): new WARM reply in Instantly from %s (subject: %s). They said: \"%s\". "
+                        "Read the full thread in the Instantly Unibox and DRAFT a reply in Zayden's voice within 30 minutes. "
+                        "Send the draft to head for Zayden's OK. DO NOT SEND anything until head says so."
                         % (sender, subject, snip[:300]))
                 _sp.Popen(["python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "email", task])
             log("handed %d hot lead(s) to email agent" % len(new_pos))
