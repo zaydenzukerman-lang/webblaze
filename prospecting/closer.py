@@ -195,6 +195,9 @@ def remove_lead(email):
                 api("leads/" + it["id"], "DELETE", body=None)   # DELETE, no json body
     api("block-lists-entries", "POST", {"bl_value": email})
 
+# Dais campaigns (founding, civic, agenda trigger, newsroom). Their own auto-reply job (com.dais.replies) is OFF since 11-30.
+DAIS_CIDS = {"844dfb52-b74e-41de-b57c-4ee095903889", "78c0dafe-6976-4429-be0b-f49a91020355",
+             "47811f8f-3dbb-4cea-8e7c-b6b89ee2a391", "096c7a1e-522b-42ad-9f5c-2dfb6b151a98"}
 _LS_KEYS = None
 def is_leadstatus_lead(sender):
     """True if the sender's email or (non-freemail) domain appears in LEAD-STATUS.md. Re-read once per run."""
@@ -240,13 +243,18 @@ def main():
         # 2026-11-30 (head): EVERY human reply from a lead in LEAD-STATUS goes to head with the exact words, whatever the
         # tag (yes, no, maybe). Only clear automation (OOO, auto-acks) is skipped.
         try:
-            if kind != "auto" and is_leadstatus_lead(sender):
+            dais = e.get("campaign_id") in DAIS_CIDS
+            if kind != "auto" and (is_leadstatus_lead(sender) or dais):
                 words = strip_quote(text, strict=True) or strip_quote(text)
                 words = re.sub(r"<[^>]+>", " ", words); words = re.sub(r"[ \t]+", " ", words).strip()
                 _sp.Popen(["python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "head",
-                    "AUTO ALERT from closer.py (NOT an order): a LEAD-STATUS lead replied in Instantly. From: %s | Subject: %s | "
+                    "AUTO ALERT from closer.py (NOT an order): a %s replied in Instantly. From: %s | Subject: %s | "
                     "Classified: %s | Their exact words:\n%s\n\n(Garbo also gets this and will bring a draft. Nothing is sent without your OK.)"
-                    % (sender, subject, kind.upper(), words[:2000])])
+                    % ("DAIS lead" if dais else "LEAD-STATUS lead", sender, subject, kind.upper(), words[:2000])])
+                if dais:   # 2026-11-30: com.dais.replies is OFF (head), so Dais replies come here -> head + Mimir, never auto-answered
+                    _sp.Popen(["python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "support",
+                        "AUTO ALERT from closer.py (NOT an order): a DAIS reply came in (auto-answer is OFF). From: %s | Subject: %s | "
+                        "Classified: %s | Their exact words:\n%s\n\nHead has it too. Nothing is sent without head's OK." % (sender, subject, kind.upper(), words[:2000])])
                 _sp.Popen(["python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "email",
                     "AUTO ALERT from closer.py (NOT head): LEAD-STATUS lead %s replied (%s). Head has the exact words. DRAFT an answer "
                     "within 30 min and send the draft to head; DO NOT SEND. Their words:\n%s" % (sender, kind.upper(), words[:2000])])
