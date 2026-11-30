@@ -12,6 +12,7 @@ Usage:  python3 closer.py         (one pass)
 Cron:   */30 * * * *  (every 30 min) — see install note at bottom.
 """
 import json, os, re, time, hashlib, urllib.request, urllib.error
+import subprocess as _sp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY  = open(os.path.expanduser("~/.instantly-key")).read().strip()
@@ -194,14 +195,36 @@ def remove_lead(email):
                 api("leads/" + it["id"], "DELETE", body=None)   # DELETE, no json body
     api("block-lists-entries", "POST", {"bl_value": email})
 
+_LS_KEYS = None
+def is_leadstatus_lead(sender):
+    """True if the sender's email or (non-freemail) domain appears in LEAD-STATUS.md. Re-read once per run."""
+    global _LS_KEYS
+    if _LS_KEYS is None:
+        try:
+            t = open(os.path.join(HERE, "LEAD-STATUS.md"), encoding="utf-8").read().lower()
+        except Exception:
+            t = ""
+        em = {e for e in re.findall(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", t) if "webblaze" not in e.split("@")[1]}
+        free = {"gmail.com", "yahoo.com", "aol.com", "hotmail.com", "outlook.com", "icloud.com", "bellsouth.net", "comcast.net"}
+        _LS_KEYS = (em, {e.split("@")[1] for e in em} - free)
+    s = (sender or "").lower()
+    return s in _LS_KEYS[0] or s.split("@")[-1] in _LS_KEYS[1]
+
+
 def main():
     seen = load_seen()
     items = []
-    for cid in CIDS:
-        d, err = api("emails?campaign_id=%s&email_type=received&limit=100" % cid)
+    # 2026-11-30: read ALL received replies, not per-campaign. Lionela Colon's decline was filed by Instantly under an old
+    # TEST campaign (it matched our quoted signature's zayden@webblaze.io to a test lead), so a per-campaign pull never saw
+    # it and Zayden wasn't told for 4 hours. Two pages of the newest replies, every campaign (or none).
+    cur = None
+    for _ in range(2):
+        d, err = api("emails?email_type=received&limit=100" + ("&starting_after=" + cur if cur else ""))
         if err:
-            log("ERROR fetching unibox for %s: %s" % (cid, err)); continue
+            log("ERROR fetching unibox: %s" % (err,)); break
         items += d.get("items", []) if isinstance(d, dict) else []
+        cur = d.get("next_starting_after") if isinstance(d, dict) else None
+        if not cur: break
     new_pos = []; new_neg = []; new_amb = []; processed = 0
     for e in items:
         sender  = e.get("from_address_email") or e.get("from_address") or "?"
@@ -214,6 +237,22 @@ def main():
         seen.add(key); processed += 1
         kind = classify(sender, subject, text)
         snippet = " ".join(text.split())[:200]
+        # 2026-11-30 (head): EVERY human reply from a lead in LEAD-STATUS goes to head with the exact words, whatever the
+        # tag (yes, no, maybe). Only clear automation (OOO, auto-acks) is skipped.
+        try:
+            if kind != "auto" and is_leadstatus_lead(sender):
+                words = strip_quote(text, strict=True) or strip_quote(text)
+                words = re.sub(r"<[^>]+>", " ", words); words = re.sub(r"[ \t]+", " ", words).strip()
+                _sp.Popen(["python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "head",
+                    "AUTO ALERT from closer.py (NOT an order): a LEAD-STATUS lead replied in Instantly. From: %s | Subject: %s | "
+                    "Classified: %s | Their exact words:\n%s\n\n(Garbo also gets this and will bring a draft. Nothing is sent without your OK.)"
+                    % (sender, subject, kind.upper(), words[:2000])])
+                _sp.Popen(["python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "email",
+                    "AUTO ALERT from closer.py (NOT head): LEAD-STATUS lead %s replied (%s). Head has the exact words. DRAFT an answer "
+                    "within 30 min and send the draft to head; DO NOT SEND. Their words:\n%s" % (sender, kind.upper(), words[:2000])])
+                log("LEAD-STATUS lead replied -> head + Garbo alerted: %s (%s)" % (sender, kind))
+        except Exception as ex:
+            log("lead-status alert failed for %s: %s" % (sender, ex))
         phrase, praise_line = extract_praise(text)       # additive -- doesn't touch kind/handling below
         if phrase:
             log_testimonial(sender, e, phrase, praise_line)

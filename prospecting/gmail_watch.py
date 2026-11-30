@@ -113,12 +113,12 @@ def main():
         in_status = frm in emails or frm.split("@")[-1] in domains
         if not (is_reply or in_status): continue
         why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("reply to our email", is_reply)) if ok)
-        flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:700], why))
+        flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:2000], why))
     M.logout()
     for frm, subj, date, text, why in flagged:
         (print if dry else log)("FLAG %s | %s | %s | %s" % (frm, subj, date, why))
         task = ("New reply in ZAYDEN'S GMAIL (zayden@webblaze.io), not Instantly. From: %s | Subject: %s | Date: %s | Why flagged: %s.\n"
-                "Their new text:\n%s\n\nCheck LEAD-STATUS for this lead's rules before acting. Do not send anything without the usual OK."
+                "Their EXACT words:\n%s\n\nEvery human reply from a LEAD-STATUS lead is flagged, yes or no. Garbo brings a draft; nothing is sent without head's OK."
                 % (frm, subj, date, why, text))
         if not dry:
             mimir = frm.split("@")[-1] in MIMIR_DOMAINS or why.startswith("BOOKING")
