@@ -27,6 +27,8 @@ LOG = os.path.join(HERE, "gmail_watch.log")
 LEADSTATUS = os.path.join(HERE, "LEAD-STATUS.md")
 TEAM = os.path.expanduser("~/claude-telegram-bot/team.py")
 LOOKBACK_DAYS = 14
+# Leads whose replies/bookings also go straight to Mimir (head 11-30: Chris "books or names a time" -> head + Mimir at once)
+MIMIR_DOMAINS = {"savingspestcontrol.com", "wearebuggedout.com"}
 OUR_DOMAINS = ("webblaze.io", "meetwebblaze.com", "nowwebblaze.com", "appwebblaze.com", "getwebblaze.com",
                "hubwebblaze.com", "trywebblaze.com", "hqwebblaze.com", "prowebblaze.com")
 AUTO_SENDERS = ("noreply", "no-reply", "donotreply", "mailer-daemon", "postmaster", "calendar-notification",
@@ -96,7 +98,15 @@ def main():
         if seed: continue
         frm = parseaddr(msg.get("From") or "")[1].lower()
         subj = hdr(msg.get("Subject"))
-        if not frm or frm.endswith(OUR_DOMAINS) or any(a in frm for a in AUTO_SENDERS): continue
+        if not frm or frm.endswith(OUR_DOMAINS): continue
+        known = frm in emails or frm.split("@")[-1] in domains
+        calendar = subj.lower().startswith(("accepted:", "invitation:", "updated invitation", "new event:"))
+        # 2026-11-30: Chris Coles' first booking arrived as a Google Calendar "Accepted:" FROM his own address.
+        # From a known lead, a calendar email IS the booking signal -> flag it, never skip it.
+        if calendar and known:
+            flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:400], "BOOKING (calendar email from a known lead)"))
+            continue
+        if any(a in frm for a in AUTO_SENDERS): continue
         if any(subj.lower().startswith(a) or a in subj.lower() for a in AUTO_SUBJECTS): continue
         refs = " ".join([msg.get("In-Reply-To") or "", msg.get("References") or ""]).lower()
         is_reply = any(r in our_mids for r in re.findall(r"<[^>]+>", refs))
@@ -111,7 +121,8 @@ def main():
                 "Their new text:\n%s\n\nCheck LEAD-STATUS for this lead's rules before acting. Do not send anything without the usual OK."
                 % (frm, subj, date, why, text))
         if not dry:
-            for who in ("head", "email"):
+            mimir = frm.split("@")[-1] in MIMIR_DOMAINS or why.startswith("BOOKING")
+            for who in ("head", "email") + (("support",) if mimir else ()):
                 try: subprocess.run(["python3", TEAM, "ask", who, task], capture_output=True, timeout=60)
                 except Exception as e: log("team.py %s failed: %s" % (who, e))
     if dry:
