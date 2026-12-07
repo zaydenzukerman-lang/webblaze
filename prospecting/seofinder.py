@@ -159,6 +159,15 @@ def geo_check(recs):
     return keep
 
 
+def pool_order(x):
+    """Queue order for seo/leads.json: best score first, but listings with under 5 Google reviews go last
+    (head 2026-12-07; the sequence queue reads this file top-down)."""
+    rv = x.get("my_reviews", x.get("reviews"))
+    try: few = rv is not None and int(rv) < 5
+    except (TypeError, ValueError): few = False
+    return (few, -(x.get("score") or 0))
+
+
 def run(a):
     groups = candidates(); done = set(tuple(x) for x in lf.jload(DONE_GROUPS, []))
     # Front-load review-driven high-ticket niches in affluent cities (Hermes 2026-11-07), then fall
@@ -255,7 +264,7 @@ def run(a):
         o = rec.get("owner") or {}
         s = lf.tier(rec.get("niche")) * 2 + (6 if rec["pos"] is None else 4 if rec["pos"] > 10 else 2) + (5 if o.get("owner_first") else 0) + (4 if (o.get("email_basis") or "").startswith("found-on-site") else 0)
         rec["score"] = s
-    found = sorted(found + new, key=lambda x: -x["score"]); lf.jsave(LEADS, found); build_desk(found)
+    found = sorted(found + new, key=pool_order); lf.jsave(LEADS, found); build_desk(found)
     lf.log("new SEO leads: %d (total %d) -> %s" % (len(new), len(found), DESK))
 
 
