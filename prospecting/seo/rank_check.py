@@ -41,6 +41,8 @@ def _print(label, r, topn, target):
 
 def main():
     args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__.strip()); return
     opt = {}
     for flag in ("--target", "--top", "--city"):
         if flag in args:
