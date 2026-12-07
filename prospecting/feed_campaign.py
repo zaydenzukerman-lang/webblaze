@@ -49,12 +49,52 @@ def api(path, method="GET", body=None):
             time.sleep(2); err = str(e)
     return None, ("net", err)
 
+# 2026-12-07 do-not-email breach (dascorplumbing.com opted out 09-09, got a sequencer step 0 on 12-07): the Instantly
+# API has returned 402 since the plan ended 12-03, so blocklist() came back EMPTY and every opt-out gate was off.
+# Now the blocklist is ALWAYS the union of the offline opt-out sources + whatever the live API still returns, and each
+# opted-out email also blocks its business domain (never a freemail domain). Never let this go back to API-only.
+OFFLINE_BL   = os.path.join(HERE, "backups", "instantly_final_20261130", "blocklist.csv")   # final Instantly export, 11-30
+CLOSER_LOG   = os.path.join(HERE, "closer.log")                 # "NEGATIVE -> removed + blocklisted: <email>" lines
+LOCAL_OPTOUT = os.path.join(HERE, "optouts_local.txt")         # opt-outs caught after 12-03 (sequence check(), by hand)
+FREEMAIL = {"gmail.com","yahoo.com","hotmail.com","outlook.com","aol.com","icloud.com","live.com","msn.com","comcast.net","bellsouth.net",
+            "att.net","ymail.com","me.com","mac.com","verizon.net","cox.net","earthlink.net","sbcglobal.net","protonmail.com","proton.me",
+            "rocketmail.com","mail.com","gmx.com","zoho.com","hotmail.es","yahoo.es","aim.com","optonline.net","juno.com"}
+
+def _bl_add(out, v):
+    v = (v or "").strip().lower().strip('"<>(),;:.')
+    if not v or (" " in v): return
+    out.add(v)
+    if "@" in v:
+        d = v.split("@")[-1]
+        if d and "." in d and d not in FREEMAIL: out.add(d)
+
+def offline_blocklist():
+    out = set()
+    if not os.path.exists(OFFLINE_BL): raise RuntimeError("offline blocklist missing: " + OFFLINE_BL)   # never gate blind
+    for r in csv.DictReader(io.open(OFFLINE_BL, encoding="utf-8")): _bl_add(out, r.get("bl_value"))
+    if os.path.exists(CLOSER_LOG):
+        for m in re.finditer(r"NEGATIVE -> removed \+ blocklisted: (\S+)", io.open(CLOSER_LOG, encoding="utf-8", errors="ignore").read()):
+            _bl_add(out, m.group(1))
+    if os.path.exists(LOCAL_OPTOUT):
+        for l in io.open(LOCAL_OPTOUT, encoding="utf-8"):
+            if not l.startswith("#"): _bl_add(out, l.split()[0] if l.split() else "")
+    return out
+
+def add_optout(value, why=""):
+    """Record an opt-out locally (Instantly's blocklist API is dead since 12-03). Also tries the API, harmlessly."""
+    v = (value or "").strip().lower()
+    if not v: return
+    with io.open(LOCAL_OPTOUT, "a", encoding="utf-8") as f: f.write("%s\t%s\t%s\n" % (v, time.strftime("%Y-%m-%d"), why.replace("\n", " ")[:80]))
+    try: api("block-lists-entries", "POST", {"bl_value": v})
+    except Exception: pass
+
 def blocklist():
-    out, cur = set(), None
+    out = offline_blocklist()
+    cur = None
     while True:
         d, err = api("block-lists-entries?limit=100" + ("&starting_after=" + cur if cur else ""))
         if err or not d: break
-        out |= {i["bl_value"].lower() for i in d.get("items", [])}
+        for i in d.get("items", []): _bl_add(out, i.get("bl_value"))
         cur = d.get("next_starting_after")
         if not cur or not d.get("items"): break
     return out

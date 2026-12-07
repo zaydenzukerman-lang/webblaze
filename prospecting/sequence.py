@@ -222,6 +222,36 @@ FREEMAIL = {"gmail.com","yahoo.com","hotmail.com","outlook.com","aol.com","iclou
 # any email/domain in seo/instantly_loaded.json, or any lead with a last-contact date in the 11-30 export.
 INSTANTLY_LOADED = os.path.join(HERE, "seo", "instantly_loaded.json")
 INSTANTLY_CSV = os.path.join(HERE, "backups", "instantly_final_20261130", "leads.csv")
+INSTANTLY_BL = os.path.join(HERE, "backups", "instantly_final_20261130", "blocklist.csv")
+_BL = None
+def optout_hit(domain, *emails):
+    """12-07 do-not-email gate (dascorplumbing breach): reason string if this business opted out ANYWHERE (offline
+    Instantly blocklist + closer.log negatives + optouts_local.txt + live API if it ever works again), else ''.
+    Raises if the offline blocklist is missing: never send blind."""
+    global _BL
+    if _BL is None:
+        import feed_campaign; _BL = feed_campaign.blocklist()
+        if len(_BL) < 100: raise RuntimeError("blocklist looks empty (%d entries)" % len(_BL))
+    for e in (p for v in emails for p in re.split(r"[\s,;]+", (v or "").strip())):
+        e = e.strip().lower()
+        if not e: continue
+        if e in _BL: return "opted out: %s" % e
+        d = e.split("@")[-1] if "@" in e else ""
+        if d and d in _BL: return "opted out: domain %s" % d
+    d = _host(domain)
+    return ("opted out: domain %s" % d) if d and d in _BL else ""
+def reset_blocklist():
+    global _BL; _BL = None
+def hold_optouts(db):
+    """Any approved/sent/bounced lead whose business is on the opt-out list -> status 'optout' (no step of any kind)."""
+    n = 0
+    for x in db:
+        if x["status"] not in ("approved", "sent", "bounced", "held"): continue
+        why = optout_hit(x["domain"], x.get("to"), x.get("fallback"))
+        if why:
+            x["status"] = "optout"; x["notes"] = ((x.get("notes") or "") + " | DO-NOT-EMAIL %s: %s" % (now()[:10], why)).strip(" |"); n += 1
+            log("DO-NOT-EMAIL -> optout %s (%s)" % (x["domain"], why))
+    return n
 _FREE_ALL = FREEMAIL | {"ymail.com","me.com","mac.com","verizon.net","cox.net","earthlink.net","sbcglobal.net","protonmail.com","proton.me",
                         "rocketmail.com","mail.com","gmx.com","zoho.com","hotmail.es","yahoo.es","aim.com","optonline.net","juno.com"}
 _INSTANTLY = None
@@ -243,6 +273,8 @@ def instantly_seen():
         with open(INSTANTLY_CSV, encoding="utf-8", errors="ignore") as f:
             for r in csv.DictReader(f):
                 if (r.get("timestamp_last_contact") or "").strip(): add(r.get("email"), r.get("company_domain"), r.get("website"))
+        with open(INSTANTLY_BL, encoding="utf-8", errors="ignore") as f:   # 12-07 breach: 17 blocklisted leads had no last_contact
+            for r in csv.DictReader(f): add(r.get("bl_value"))
         if len(em) < 1000: raise RuntimeError("Instantly dedupe data looks empty (%d emails)" % len(em))
         _INSTANTLY = (em, dom)
     return _INSTANTLY
@@ -297,6 +329,7 @@ def queue(limit):
         to, fb = pick_to(o, L)
         if not to: continue
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
+        if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
         # Business name: the Google Maps listing name first (what the owner calls it), registry name second.
         # Never a name scraped off the site (pgtcpa.com came back as "Intuit Inc." from a QuickBooks badge).
         label = re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0])
@@ -316,6 +349,7 @@ def queue(limit):
         o = L.get("owner") or {}; to, fb = pick_to(o, L)
         if not to: continue
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
+        if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
         import seo_instantly
         if not seo_instantly.ok_lead(L, to): continue          # same quality bar as the Instantly SEO campaign (#4-#20, real local business)
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
@@ -425,7 +459,7 @@ def instantly_engaged(x):
     dom = (x.get("domain") or "").lower()
     candidates = [e.lower() for e in (x.get("to"), x.get("fallback")) if e]
     try:
-        if any(e in feed_campaign.blocklist() for e in candidates) :
+        if optout_hit(dom, *candidates):
             return True, "blocklisted"
     except Exception as e:
         log("instantly_engaged: blocklist check failed for %s: %s" % (dom, e))
@@ -527,7 +561,8 @@ def check(db=None, save=True):
                     import closer
                     if closer.classify(frm, subj, body) == "negative":
                         x["status"] = "optout"; x["notes"] += " | OPT-OUT"
-                        import feed_campaign; feed_campaign.api("block-lists-entries", "POST", {"bl_value": x["to"].lower()})
+                        import feed_campaign; feed_campaign.add_optout(x["to"], "sequence reply: " + subj[:60])   # 12-07: local file, API dead
+                        reset_blocklist()
                         s2 = set(jload(LF_SENT, [])); s2.add(x["domain"]); jsave(LF_SENT, sorted(s2))
                         events.append(("optout", x, subj)); break
                 except Exception as e: log("opt-out check failed for %s: %s" % (x["to"], e))
@@ -580,17 +615,20 @@ def send_one(x, step, smtp, to=None):
 
 def send(dry):
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
+    if hold_optouts(db) and not dry: jsave(DB, db)              # 12-07 do-not-email gate, runs whether or not Instantly's API works
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: free their slots before the top-up
     waiting = sum(1 for x in db if x["status"] == "approved")
     waiting_seo = sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo")
     if (waiting < DAILY_CAP or waiting_seo < SEO_SHARE) and not dry:   # top up so the machine never runs dry, SEO always gets its share
         queue(max(0, DAILY_CAP - waiting)); db = jload(DB, [])
+    if hold_optouts(db) and not dry: jsave(DB, db)
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: last check right before building today's list
     today = time.strftime("%Y-%m-%d"); sent_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today)
     due = []
     for x in db:
         if x["status"] == "approved": due.append((x, 0))
         elif x["status"] == "sent":
+            if x.get("no_followup"): continue   # 12-07: wrong-niche step 0 (Hermes) -> stays 'sent' so replies are still caught, but no follow-ups
             n = len(x["steps"]); t0 = datetime.fromisoformat(x["steps"][0]["sent_at"])
             if n in STEP_DAYS and datetime.now() >= t0 + timedelta(days=STEP_DAYS[n]): due.append((x, n))
     # Follow-ups are never capped (they're replies in an existing thread, a handful a day); the cap only limits NEW emails.
@@ -622,6 +660,8 @@ def send(dry):
         return
     smtp = None
     for x, n in due[:room]:
+        why = optout_hit(x["domain"], x["to"], x.get("fallback"))      # 12-07: last gate, right before the SMTP send
+        if why: x["status"] = "optout"; log("BLOCKED SEND %s: %s" % (x["to"], why)); jsave(DB, db); continue
         if smtp is None: smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465); smtp.login(USER, PW)
         try:
             rec = send_one(x, n, smtp); x["steps"].append(rec); x["status"] = "sent" if n < 2 else "done"
