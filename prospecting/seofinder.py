@@ -176,6 +176,7 @@ def run(a):
                    key=lambda k: (-maps_priority(k[0]), -city_affluence(k[1]), -lf.tier(k[0]), -len(groups[k])))
     lf.log("good-site candidates: %d businesses in %d groups (%d groups already searched)" % (sum(len(v) for v in groups.values()), len(groups), len(done)))
     cache = lf.jload(MAPS, {}); found = lf.jload(LEADS, []); have = {x["domain"] for x in found}; new = []; extra = []
+    have |= {x["lead"]["domain"] for x in lf.jload(os.path.join(OUT, "niche_dropped.json"), []) if x.get("lead", {}).get("domain")}   # 12-07 (head 72fa): wrong-niche drops never come back
     sent, desk_, previews, bl = lf.exclusions(); excl = set(sent) | set(bl) | set(desk_)
     for k in order[: a.groups]:
         niche, city = k; q = "%s %s" % (niche, city.replace(" FL", ", FL"))
