@@ -13,6 +13,7 @@ Rules:
 import json, os, re, sys, time, unicodedata, urllib.request
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.expanduser("~/webblaze/prospecting")); from suppression import is_suppressed
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "seo")); import geo_gate
 K = open(os.path.expanduser("~/.instantly-key")).read().strip()
 H = {"Authorization": "Bearer " + K, "User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
 MAIN = "5da84137-14a1-49ca-bd7e-b70c74132501"
@@ -129,6 +130,10 @@ def ok_lead(L, email):
     # a category check Cornifer owns); this is the narrow guard for the one niche with confirmed
     # evidence -- skip an "orthodontist" lead whose name doesn't actually say so.
     if L.get("niche") == "orthodontist" and "ortho" not in name: return False
+    # 2026-12-07 (Cornifer, Hermes spec s7): city-match safety net. ~1 in 7 Maps emails quoted a town the business
+    # isn't in (pin 16 km+ away, or the address is another city). Only leads that passed seo/geo_gate.py
+    # (geo_ok=True on the record, or a True verdict in seo/geo_ok.json for old leads) may be loaded or queued.
+    if not geo_gate.geo_ok(L): return False
     return True
 
 

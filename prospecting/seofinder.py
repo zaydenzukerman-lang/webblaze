@@ -13,10 +13,10 @@ Maps rank depends on where the searcher is; we always quote the exact search we 
 import argparse, collections, html, json, os, re, subprocess, sys, time, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import leadfinder as lf, site_audit
-sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank
+sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, geo_gate
 OUT = os.path.join(HERE, "seo"); os.makedirs(OUT, exist_ok=True)
 MAPS = os.path.join(OUT, "maps_cache.json"); LEADS = os.path.join(OUT, "leads.json"); DESK = os.path.join(OUT, "desk.html")
-DONE_GROUPS = os.path.join(OUT, "groups_done.json")
+DONE_GROUPS = os.path.join(OUT, "groups_done.json"); GEO_DROPPED = os.path.join(OUT, "geo_dropped.json")
 MAX_POS = 20   # same bar as seo_instantly.ok_lead
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
@@ -116,6 +116,49 @@ def review_counts(places):
         b.close()
 
 
+def far(maps_url, city):
+    """Cheap pre-filter before any site check: the pin alone says 16 km+ from the town centre."""
+    d = geo_gate.decide(city, maps_url)
+    return d["geo_ok"] is False and d["geo_dist_km"] is not None
+
+
+def geo_check(recs):
+    """City-match gate (Cornifer 12-07, MAPS-WINNING-EMAIL-SPEC.md s7): open each lead's own place page (one headless
+    browser), read the address (+ its review count), store the geo_* fields. Leads that fail are NOT saved to
+    leads.json (so a later search of their real town can find them properly); they're logged to seo/geo_dropped.json."""
+    from playwright.sync_api import sync_playwright
+    keep, drop = [], []
+    with sync_playwright() as p:
+        b = p.chromium.launch(headless=True); pg = b.new_page(locale="en-US", user_agent=UA)
+        try:
+            for rec in recs:
+                pre = geo_gate.decide(rec["city"], rec.get("my_maps"))
+                if pre["geo_ok"] is False or not rec.get("my_maps"):
+                    rec.update(pre if rec.get("my_maps") else dict(pre, geo_ok=False, geo_reason="no listing URL"))
+                else:
+                    try:
+                        addr, revs = geo_gate.read_place(pg, rec["my_maps"])
+                        rec.update(geo_gate.decide(rec["city"], rec["my_maps"], address=addr, address_read=True))
+                        if revs is not None: rec["my_reviews"] = revs
+                    except Exception as e:
+                        # fail closed (not kept), but relaunch so one browser crash doesn't fail every lead after it
+                        rec.update(pre, geo_ok=False, geo_reason="page failed: %s" % str(e).split("\n")[0][:60])
+                        try: b.close()
+                        except Exception: pass
+                        time.sleep(5); b = p.chromium.launch(headless=True); pg = b.new_page(locale="en-US", user_agent=UA)
+                    time.sleep(2)
+                (keep if rec.get("geo_ok") is True else drop).append(rec)
+        finally:
+            try: b.close()
+            except Exception: pass
+    if drop:
+        old = lf.jload(GEO_DROPPED, []); lf.jsave(GEO_DROPPED, old + [dict(domain=r["domain"], name=r.get("name"), query=r["query"], city=r["city"],
+                 email=r.get("email"), searched=r.get("searched"), **{k: v for k, v in r.items() if k.startswith("geo_")}) for r in drop])
+    lf.log("city-match gate: %d of %d new leads pass, %d dropped (wrong town) -> %s" % (len(keep), len(recs), len(drop), GEO_DROPPED))
+    for r in drop[:15]: lf.log("  drop %-30s %s" % (r["domain"][:30], r.get("geo_reason")))
+    return keep
+
+
 def run(a):
     groups = candidates(); done = set(tuple(x) for x in lf.jload(DONE_GROUPS, []))
     # Front-load review-driven high-ticket niches in affluent cities (Hermes 2026-11-07), then fall
@@ -129,7 +172,7 @@ def run(a):
         niche, city = k; q = "%s %s" % (niche, city.replace(" FL", ", FL"))
         # 2026-12-07: PRIMARY rank = map centred on the town (safe to quote with "in <town>"); the old
         # no-coordinates rank is kept too (pos_nocoord). No town centre -> old method only, labelled as such.
-        centre = maps_rank.city_centre(city); method = "centre" if centre else "nocoord"
+        centre = maps_rank.city_centre(city) or geo_gate.centre(city); method = "centre" if centre else "nocoord"
         try:
             res = maps_search(q, centre=centre); net_fails = 0
         except Exception as e:                                   # one slow/broken page must not kill the whole run (Oct 29 timeout)
@@ -156,6 +199,7 @@ def run(a):
             if hit["pos"] <= 3 or hit["pos"] > MAX_POS: continue    # top 3: nothing to sell; past #20: weak/irrelevant result
             comps = [r for r in top3 if r["domain"] != biz["domain"]][:3]
             if len(comps) < 2: continue
+            if far(hit.get("maps"), city): continue                # 12-07 city-match gate: pin 16 km+ from the town = wrong market
             rec = dict(biz, query=q, searched=time.strftime("%Y-%m-%d"), pos=(hit["pos"] if hit else None), shown=len(res),
                        rank_method=method, pos_nocoord=hit.get("pos_nocoord"), place_id=hit.get("place_id"),
                        my_maps=(hit or {}).get("maps", ""), maps_name=(hit or {}).get("name", ""),
@@ -167,6 +211,7 @@ def run(a):
             if not d or r["pos"] <= 3 or r["pos"] > MAX_POS or d in have or d in pool_domains or d in excl or any(c in d for c in lf.CHAINS): continue
             comps = [c for c in top3 if c["domain"] != d][:3]
             if len(comps) < 2: continue
+            if far(r["maps"], city): continue                      # 12-07 root-cause fix: extras were saved with city=query town wherever they were
             extra.append(dict(domain=d, website="https://" + d, name=r["name"], maps_name=r["name"], niche=niche, city=city, email="", source="maps-seo",
                               query=q, searched=time.strftime("%Y-%m-%d"), pos=r["pos"], shown=len(res), my_maps=r["maps"],
                               rank_method=method, pos_nocoord=r.get("pos_nocoord"), place_id=r.get("place_id"),
@@ -197,12 +242,12 @@ def run(a):
         except Exception: pass
         lf.log("  %d of %d new businesses have a good site + an email on it" % (len(kept), len(extra)))
         new += kept
+    if new:                                                       # 12-07 city-match gate (spec s7): read each listing's address, keep only geo_ok=True
+        new = geo_check(new)
     if new and a.reviews:
         lf.log("reading review counts for %d leads + their top competitors" % len(new))
         for rec in new:
-            pls = [c for c in rec["competitors"]] + ([dict(maps=rec["my_maps"])] if rec.get("my_maps") else [])
-            review_counts(pls)
-            if rec.get("my_maps"): rec["my_reviews"] = pls[-1].get("reviews")
+            review_counts(list(rec["competitors"]))               # the lead's own count was read by geo_check()
     if new and a.owners:
         owners = lf.find_owners(new)
         for rec in new: rec["owner"] = owners.get(rec["domain"])
