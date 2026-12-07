@@ -24,7 +24,7 @@ export const metadata: Metadata = {
     title: "WebBlaze | Websites & SEO for Local Businesses in Miami",
     description: "We build your website first, you only pay if you love it. Then we get you found on Google with SEO, blog posts and backlinks.",
     url: "https://webblaze.io", siteName: "WebBlaze", locale: "en_US", type: "website",
-    images: [{ url: "/logo-wordmark.png" }],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "WebBlaze: Get found in the Google Maps top 3." }],
   },
   robots: { index: true, follow: true },
   icons: {

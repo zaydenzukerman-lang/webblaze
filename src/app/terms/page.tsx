@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "Terms & Conditions — WebBlaze",
   description: "The terms that govern WebBlaze's websites and services.",
   alternates: { canonical: "/terms" },
-  openGraph: { title: "Terms & Conditions — WebBlaze", description: "The terms that govern WebBlaze's websites and services.", url: "https://webblaze.io/terms", siteName: "WebBlaze", locale: "en_US", type: "website", images: [{ url: "/logo-wordmark.png" }] },
+  openGraph: { title: "Terms & Conditions — WebBlaze", description: "The terms that govern WebBlaze's websites and services.", url: "https://webblaze.io/terms", siteName: "WebBlaze", locale: "en_US", type: "website", images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "WebBlaze: Get found in the Google Maps top 3." }] },
 };
 
 export default function Terms() {

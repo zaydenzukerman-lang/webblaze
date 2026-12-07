@@ -5,7 +5,7 @@ export const metadata: Metadata = {
   title: "Privacy Policy — WebBlaze",
   description: "How WebBlaze collects, uses, and protects your information.",
   alternates: { canonical: "/privacy" },
-  openGraph: { title: "Privacy Policy — WebBlaze", description: "How WebBlaze collects, uses, and protects your information.", url: "https://webblaze.io/privacy", siteName: "WebBlaze", locale: "en_US", type: "website", images: [{ url: "/logo-wordmark.png" }] },
+  openGraph: { title: "Privacy Policy — WebBlaze", description: "How WebBlaze collects, uses, and protects your information.", url: "https://webblaze.io/privacy", siteName: "WebBlaze", locale: "en_US", type: "website", images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "WebBlaze: Get found in the Google Maps top 3." }] },
 };
 
 export default function Privacy() {
