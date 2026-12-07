@@ -320,9 +320,56 @@ def queue(limit):
         if not seo_instantly.ok_lead(L, to): continue          # same quality bar as the Instantly SEO campaign (#4-#20, real local business)
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""), niche=L.get("niche", ""), city=L.get("city", ""),
-                   query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
+                   query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), place_id=L.get("place_id", ""), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
+        if L.get("rank_recheck"): rec["rank_recheck"] = L["rank_recheck"]   # 12-07: stale staged rank -> live re-pull in send() before drafting
         db.append(rec); added.append(rec); have.add(L["domain"]); seo_room -= 1
     jsave(DB, db); log("queued %d (auto-approved)" % len(added)); build_approve(db)
+
+
+RECHECK_MAX = 8      # live Maps re-pulls per run (each is one headless browser search, ~30-60s)
+RECHECK_TRIES = 3    # a lead whose re-pull fails this many runs is dropped (status 'skipped')
+
+
+def recheck_rank(x, dry=False):
+    """12-07 (head task 2275): a lead flagged rank_recheck gets a live town-centred Maps re-pull before any
+    rank number goes into an email. True = fresh rank stored + flag cleared (here and in seo/leads.json).
+    False = don't send it today (flag kept, retried next run; dropped after RECHECK_TRIES failures, or at once
+    if the fresh rank is outside #4-#20, where the SEO pitch no longer fits)."""
+    q, old = x.get("query", ""), x.get("pos")
+    try:
+        sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, seo_instantly
+        pt = maps_rank.city_centre(maps_rank.city_from_query(q) or x.get("city", ""))
+        if not pt: raise RuntimeError("town not placed")
+        for n in (1, 2):   # one retry: headless Chromium sometimes dies mid-scroll ("Target page ... closed")
+            try: r = maps_rank.search(q, pt[0], pt[1]); break
+            except Exception:
+                if n == 2: raise
+                time.sleep(5)
+        if r.get("blocked"): raise RuntimeError("Maps blocked (captcha)")
+        hit = (x.get("place_id") and maps_rank.find(r["rows"], x["place_id"])) or maps_rank.find(r["rows"], x["domain"])
+        if not hit: raise RuntimeError("listing not in the %d loaded results" % len(r["rows"]))
+    except Exception as e:
+        x["rank_recheck_fails"] = x.get("rank_recheck_fails", 0) + 1
+        gone = x["rank_recheck_fails"] >= RECHECK_TRIES and not dry
+        if gone: x["status"] = "skipped"; x["notes"] = (x.get("notes", "") + " RANK RECHECK failed %dx" % RECHECK_TRIES).strip()
+        log("RANK RECHECK skip %s (stored #%s): %s%s" % (x["domain"], old, e, " -> dropped" if gone else " -> not sent today"))
+        return False
+    new = hit["pos"]
+    if new <= 3 or new > seo_instantly.MAX_POS:
+        if not dry: x["status"] = "skipped"; x["notes"] = (x.get("notes", "") + " RANK RECHECK now #%d" % new).strip()
+        log("RANK RECHECK skip %s: #%s -> #%d, outside #4-#%d -> dropped" % (x["domain"], old, new, seo_instantly.MAX_POS)); return False
+    comps = [dict(pos=c["pos"], name=c["name"], domain=c.get("domain", ""), rating=c.get("rating"), reviews=c.get("reviews"), maps=c.get("maps", ""))
+             for c in r["rows"] if c["pos"] < new][:3]
+    x.update(pos=new, competitors=comps, shown=len(r["rows"]), rank_checked=now()); x.pop("rank_recheck", None); x.pop("rank_recheck_fails", None)
+    log("RANK RECHECK ok %s: #%s -> #%d (%d loaded)" % (x["domain"], old, new, len(r["rows"])))
+    if not dry:   # clear the flag at the source too, so nothing else quotes the stale number
+        p = os.path.join(HERE, "seo", "leads.json"); pool = jload(p, None)
+        if pool:
+            for L in pool:
+                if L.get("domain") == x["domain"] and L.get("rank_recheck"):
+                    L.update(pos=new, competitors=comps, shown=len(r["rows"]), searched=time.strftime("%Y-%m-%d"), rank_checked=now()); L.pop("rank_recheck", None)
+            json.dump(pool, open(p + ".tmp", "w"), indent=2); os.replace(p + ".tmp", p)
+    return True
 
 
 def build_approve(db):
@@ -515,7 +562,16 @@ def send(dry):
     # Order: hot-lead follow-ups, other follow-ups, then new emails with a preview, then new without.
     due.sort(key=lambda t: (t[1] == 0, t[0].get("score", 0) < 99, not preview_url(t[0])))
     # reserve SEO_SHARE of today's new-email slots for SEO-track leads
-    new0 = [d for d in due if d[1] == 0]; seo0 = [d for d in new0 if d[0].get("kind") == "seo"][:SEO_SHARE]
+    new0 = [d for d in due if d[1] == 0]; seo0 = []; tries = 0; rechecked = False
+    for d in [d for d in new0 if d[0].get("kind") == "seo"]:   # head 12-07: rank_recheck leads get a live Maps re-pull first, or wait
+        if len(seo0) >= SEO_SHARE: break
+        if d[0].get("rank_recheck"):
+            if tries >= RECHECK_MAX: continue
+            tries += 1; rechecked = True
+            if not recheck_rank(d[0], dry): continue
+        seo0.append(d)
+    new0 = [d for d in new0 if d in seo0 or d[0].get("kind") != "seo" or not d[0].get("rank_recheck")]   # unchecked flagged leads never send
+    if rechecked and not dry: jsave(DB, db)
     rest0 = [d for d in new0 if d not in seo0]
     due = [d for d in due if d[1] != 0] + seo0 + rest0
     new_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0)
