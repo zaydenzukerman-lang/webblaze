@@ -49,7 +49,12 @@ def problem_lines(L):
         subj, line = "%s has hidden spam links" % d, "I was looking at %s and found hidden links on your homepage to sites selling fake Oakleys, cheap jerseys and Pandora jewelry. Visitors can't see them, but Google can, and it usually means the site was hacked at some point. That can hurt how you show up in searches." % d if "oakley" in kinds["hacked"] else "I was looking at %s and found hidden spam links on your homepage (%s). Visitors can't see them, but Google can, and it usually means the site was hacked at some point." % (d, kinds["hacked"].split("to ", 1)[-1])
     elif "cert" in kinds:
         m = re.search(r"expired (\w+ +\d+ [\d:]+ \d{4})", kinds["cert"])
-        when = (" The site's security certificate expired on %s." % datetime.strptime(m.group(1).replace("  ", " "), "%b %d %H:%M:%S %Y").strftime("%B %-d, %Y")) if m else ""
+        exp = datetime.strptime(m.group(1).replace("  ", " "), "%b %d %H:%M:%S %Y") if m else None
+        # 2026-12-07: "expired" was printed from the cert's notAfter even when that date is in the FUTURE (the real fault was a
+        # hostname mismatch: a shared-host *.bizland.com cert). Only say "expired" when it really has; otherwise say what's wrong.
+        if exp and exp < datetime.now(): when = " The site's security certificate expired on %s." % exp.strftime("%B %-d, %Y")
+        elif "mismatch" in kinds["cert"].lower(): when = " The security certificate on it belongs to a different website, not yours."
+        else: when = ""
         subj, line = "%s shows a security warning" % d, "I pulled up %s and browsers show a security warning before the site even opens.%s That warning scares a lot of people away before they call." % (d, when)
     elif "insecure" in kinds:
         subj, line = '%s shows "Not secure"' % d, 'I pulled up %s and Chrome labels it "Not secure" in the address bar, because the site has no security certificate. A lot of people close a page when they see that.' % d
@@ -95,6 +100,40 @@ def nice_biz(name, domain):
     return n or domain
 
 
+GENERIC_LOCAL = ("info", "contact", "office", "admin", "hello", "sales", "support", "team", "mail", "frontdesk", "front",
+                 "service", "reception", "appointments", "billing", "help", "inquiries", "enquiries", "booking", "web")
+
+def biz_name(L):
+    """Business name fit to print, or "" -> templates use neutral wording ("your business").
+    2026-12-07 (head): 33 live leads were greeted with a bare domain ("recycler.car-part.com's site") and SEO names
+    cut at 60 chars ("Steiger Facial Plastic Surgery: Dr. Jaco..."). Never print a domain or a cut-off name."""
+    b = (L.get("business") or "").strip()
+    b = re.split(r"\s+[|\u2013\u2014-]\s+|:\s+", b)[0].strip() if re.search(r"\s+[|\u2013\u2014-]\s+|:\s+", b) else b
+    if not b or len(b) >= 60: return ""
+    if b.lower() == L["domain"].lower() or re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", b.lower()): return ""
+    return nice_biz(b, L["domain"])
+
+
+def name_mismatch(L):
+    """Reason string if the greeting name clearly doesn't belong to the address we send to, else "".
+    2026-12-07: kathie.wellman@yahoo.com was greeted "Hi Mark," (name guessed from the website, email found elsewhere)."""
+    first, last = (L.get("owner_first") or "").strip().lower(), (L.get("owner_last") or "").strip().lower()
+    if not first: return ""
+    local = (L.get("to") or "").split("@")[0].lower(); letters = re.sub(r"[^a-z]", "", local)
+    if not letters or letters.startswith(GENERIC_LOCAL + ("atendimento", "contato", "oficina", "ventas")): return ""
+    if first[:3] in letters or (len(last) >= 3 and last[:4] in letters): return ""
+    if len(letters) <= 3 and letters[0] == first[0] and (not last or letters[-1] == last[0]): return ""   # initials, e.g. rj@ = Robert J.
+    label = re.sub(r"[^a-z]", "", L["domain"].split(".")[0].lower())
+    words = re.findall(r"[a-z]{4,}", (L.get("business") or "").lower())
+    if (len(label) >= 5 and (label[:5] in letters or letters[:5] in label)) or any(w in letters for w in words): return ""
+    return "greeting %r but the address is %s" % (L.get("owner_first"), L.get("to"))
+
+
+def greet_first(L):
+    """First name for "Hi X," or "" (-> "Hi,") when missing or it doesn't match the address."""
+    return "" if name_mismatch(L) else (L.get("owner_first") or "").strip()
+
+
 PUBLIC = os.path.join(HERE, "..", "public"); PREVIEWS = os.path.join(DIR, "previews.json")   # {domain: slug}
 
 def preview_url(L):
@@ -105,12 +144,12 @@ def preview_url(L):
 
 
 
-def draft_seo(L, step, first, hi, biz):
+def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
     q, pos = L["query"], L["pos"]; comps = [c["name"] for c in L.get("competitors", [])][:3]
     clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
     if step == 0:
-        subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else "%s is #%d on Google Maps" % (biz, pos)
+        subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
         line = 'Your website looks great. But when I searched "%s" on Google Maps, %s came up #%d, below %s. Most people never scroll past the top 3, so a lot of those customers end up calling them.' % (q, html.escape(biz), pos, html.escape(clist))
         body = f"""<p {P}>{hi}</p>
 <p {P}>{line}</p>
@@ -125,17 +164,17 @@ def draft_seo(L, step, first, hi, biz):
         b = f"<p {P}>{hi}</p><p {P}>Bumping this in case it got buried. Happy to walk you through exactly what's keeping {html.escape(biz)} out of the top 3 on Google Maps. It takes about 15 minutes and you keep the list either way.</p>{cal_button()}<p style=\"margin:0 0 14px\">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"
         t = f"{hi}\n\nBumping this in case it got buried. Happy to walk you through exactly what's keeping {biz} out of the top 3 on Google Maps. It takes about 15 minutes and you keep the list either way.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
         return None, b, t
-    b = f"<p {P}>{hi}</p><p {P}>I'll stop emailing after this one. If you ever want to get {html.escape(biz)} into the top 3 on Google Maps, you can grab a time with me anytime:</p>{cal_button()}<p style=\"margin:0 0 14px\">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"
-    t = f"{hi}\n\nI'll stop emailing after this one. If you ever want to get {biz} into the top 3 on Google Maps, you can grab a time with me anytime: {CAL}\n\nThanks,\nZayden"
+    b = f"<p {P}>{hi}</p><p {P}>I'll stop emailing after this one. If you ever want more people finding {html.escape(biz)} on Google Maps, you can grab a time with me anytime:</p>{cal_button()}<p style=\"margin:0 0 14px\">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"
+    t = f"{hi}\n\nI'll stop emailing after this one. If you ever want more people finding {biz} on Google Maps, you can grab a time with me anytime: {CAL}\n\nThanks,\nZayden"
     return None, b, t
 
 def draft(L, step):
-    first = L.get("owner_first") or ""; hi = "Hi %s," % first if first else "Hi,"
-    biz = nice_biz(L.get("business"), L["domain"])
+    first = greet_first(L); hi = "Hi %s," % first if first else "Hi,"
+    real = biz_name(L); biz = real or "your business"     # never a bare domain / cut-off name (head 12-07)
     subj, line = problem_lines(L)
     url = preview_url(L)
     if L.get("kind") == "seo":
-        return draft_seo(L, step, first, hi, biz)
+        return draft_seo(L, step, first, hi, biz, real)
     if step == 0 and url:
         subject = "%s, I rebuilt your website" % first if first else "I rebuilt your website"
         body = f"""<p {P}>{hi}</p>
@@ -143,28 +182,28 @@ def draft(L, step):
 <p {P}>So I rebuilt it for you for free, using your own text and photos. Click the picture to see it:</p>
 <p style="margin:0 0 16px"><a href="{url}" target="_blank"><img src="{url}email-preview.jpg" alt="Your new website: click to open" width="560" style="width:560px;max-width:100%;height:auto;border:1px solid #ddd;border-radius:8px;display:block"></a></p>
 <p {P}>I'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.</p>
-<p style="margin:0 0 4px"><b>If you book this week, your first month of Google Maps is on me (normally $500).</b></p>
+<p style="margin:0 0 4px"><b>If you book this week, your first month of Google Maps is on me.</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own text and photos. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me (normally $500).\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+        text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own text and photos. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
     elif step == 0:
         subject = ("%s, %s" % (first, subj[0].lower() + subj[1:])) if first else subj
         body = f"""<p {P}>{hi}</p>
 <p {P}>{html.escape(line)}</p>
-<p {P}>I'm a teenager who builds websites for South Florida businesses. I'd like to build {html.escape(biz)} a new version of the site, using your own photos and wording, so you can see exactly what you'd get before deciding anything.</p>
+<p {P}>I'm a teenager who builds websites for South Florida businesses. I'd like to build {(html.escape(biz) + ' a new version of the site') if real else 'you a new version of your site'}, using your own photos and wording, so you can see exactly what you'd get before deciding anything.</p>
 <p {P}>Here's how it works: on a quick call you tell me what you want the site to do. Then I build it and send you a short video walking you through it. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.</p>
-<p style="margin:0 0 4px"><b>If you book this week, your first month of Google Maps is on me (normally $500).</b></p>
+<p style="margin:0 0 4px"><b>If you book this week, your first month of Google Maps is on me.</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\n{line}\n\nI'm a teenager who builds websites for South Florida businesses. I'd like to build {biz} a new version of the site, using your own photos and wording, so you can see exactly what you'd get before deciding anything.\n\nHere's how it works: on a quick call you tell me what you want the site to do. Then I build it and send you a short video walking you through it. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me (normally $500).\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+        text = f"{hi}\n\n{line}\n\nI'm a teenager who builds websites for South Florida businesses. I'd like to build {(biz + ' a new version of the site') if real else 'you a new version of your site'}, using your own photos and wording, so you can see exactly what you'd get before deciding anything.\n\nHere's how it works: on a quick call you tell me what you want the site to do. Then I build it and send you a short video walking you through it. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
     elif step == 1:
         subject = None  # same thread
         body = f"""<p {P}>{hi}</p>
-<p {P}>{("Bumping this in case it got buried. The new site I built for you is still up here: <a href=\"%s\">%s</a>. Nothing to pay until it's live." % (url, url.replace("https://", ""))) if url else ("Bumping this in case it got buried. The offer still stands: a quick call, you tell me what you want %s's site to do, I build it and send you a video walkthrough. Nothing to pay until it's live." % html.escape(biz))}</p>
-<p style="margin:0 0 4px"><b>The free first month of Google Maps (normally $500) still stands if you book by Friday.</b></p>
+<p {P}>{("Bumping this in case it got buried. The new site I built for you is still up here: <a href=\"%s\">%s</a>. Nothing to pay until it's live." % (url, url.replace("https://", ""))) if url else ("Bumping this in case it got buried. The offer still stands: a quick call, you tell me what you want %s to do, I build it and send you a video walkthrough. Nothing to pay until it's live." % (html.escape(biz + "'s site") if real else "your site"))}</p>
+<p style="margin:0 0 4px"><b>The free first month of Google Maps still stands if you book by Friday.</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {biz}'s site to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nThe free first month of Google Maps (normally $500) still stands if you book by Friday.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
+        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {(biz + "'s site") if real else "your site"} to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nThe free first month of Google Maps still stands if you book by Friday.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
     else:
         subject = None
         body = f"""<p {P}>{hi}</p>
@@ -308,6 +347,12 @@ def sync_instantly_status(db, save=True):
     catching up stale status on something that (by definition) already happened and was likely
     already handled by hand; it should be quiet, not re-alert."""
     watched = [x for x in db if x["status"] in ("sent", "bounced", "approved")]
+    # 2026-12-07: Instantly plan ended 12-03 -> every call is 402 (~2s each, ~3 per lead = ~8 min wasted per run,
+    # and it can never find anything). Probe once; if the workspace is unpaid/unauthorized, skip the whole sync.
+    import feed_campaign
+    _, err = feed_campaign.api("leads/list", "POST", {"search": "probe@webblaze.io", "limit": 1})
+    if err and err[0] in (401, 402, 403):
+        log("SYNC skipped: Instantly API %s (plan ended 12-03)" % err[0]); return db
     for x in watched:
         engaged, reason = instantly_engaged(x)
         if not engaged: continue
@@ -420,6 +465,9 @@ def send(dry):
     due = [d for d in due if d[1] != 0] + [d for d in due if d[1] == 0][:room_new]
     room = len(due)
     log("due: %d (step0 %d, followups %d); sent today %d; cap room %d" % (len(due), sum(1 for _, n in due if n == 0), sum(1 for _, n in due if n), sent_today, room))
+    for L, n in due:   # head 12-07: greeting name that doesn't match the address -> sent as "Hi," and logged for review
+        why = name_mismatch(L)
+        if why: log("NAME CHECK %s (step %d): %s -> greeting 'Hi,'" % (L["domain"], n, why))
     if dry:
         for x, n in due[:room]: print("  would send step", n, "->", x["to"], "|", x["business"], "| PREVIEW" if n == 0 and preview_url(x) else "")
         return
