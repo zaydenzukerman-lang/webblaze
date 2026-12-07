@@ -27,6 +27,9 @@ PW = open(os.path.expanduser("~/.maya-gmail-pass")).read().strip()
 CAL = "https://calendly.com/zayden-webblaze/30min"
 SEO_SHARE = 4             # 12-07: restored after Instantly dedupe (instantly_hit/hold_instantly_dupes); sim showed 0 overlap
 DAILY_CAP = 10            # raise to 20 once a business mailing address is in the footer (CAN-SPAM)
+SITE_CAP = 4              # head 12-07 (1207-183608): NEW site-track first emails/day. zayden@webblaze.io is the only inbox.
+                          # Ramp +2/day per week ONLY if bounces stay under 2% and no spam blocks. SEO = SEO_SHARE; follow-ups uncapped.
+SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-07 (1207-183608): attorney/law-office leads held off the site track
 STEP_DAYS = {1: 3, 2: 7}  # follow-ups: days after step 0
 P = 'style="margin:0 0 14px"'
 from email_v2 import SIG  # headshot signature
@@ -326,6 +329,7 @@ def queue(limit):
     for L in pool:
         if L["domain"] in have or L["domain"] in sent_lf: continue
         if L.get("replied"): continue   # 12-07: desk keeps past repliers for Zayden's personal touch; never a cold email
+        if re.search(SITE_SKIP_NICHE, (L.get("niche") or "").lower()): continue   # head 12-07: law leads held (same as the SEO attorney drop)
         o = L.get("owner") or {}
         to, fb = pick_to(o, L)
         if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through
@@ -620,8 +624,9 @@ def send(dry):
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: free their slots before the top-up
     waiting = sum(1 for x in db if x["status"] == "approved")
     waiting_seo = sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo")
-    if (waiting < DAILY_CAP or waiting_seo < SEO_SHARE) and not dry:   # top up so the machine never runs dry, SEO always gets its share
-        queue(max(0, DAILY_CAP - waiting)); db = jload(DB, [])
+    waiting_site = waiting - waiting_seo
+    if (waiting_site < SITE_CAP or waiting_seo < SEO_SHARE) and not dry:   # top up: site to SITE_CAP, SEO always gets its share
+        queue(max(0, SITE_CAP - waiting_site)); db = jload(DB, [])
     if hold_optouts(db) and not dry: jsave(DB, db)
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: last check right before building today's list
     today = time.strftime("%Y-%m-%d"); sent_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today)
@@ -646,9 +651,11 @@ def send(dry):
         seo0.append(d)
     new0 = [d for d in new0 if d in seo0 or d[0].get("kind") != "seo" or not d[0].get("rank_recheck")]   # unchecked flagged leads never send
     if rechecked and not dry: jsave(DB, db)
-    rest0 = [d for d in new0 if d not in seo0]
-    due = [d for d in due if d[1] != 0] + seo0 + rest0
     new_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0)
+    seo_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0 and x.get("kind") == "seo")
+    seo0 = seo0[:max(0, SEO_SHARE - seo_today)]   # head 12-07: SEO stays SEO_SHARE/day, spare SEO leads no longer fill site slots
+    rest0 = [d for d in new0 if d[0].get("kind") != "seo"][:max(0, SITE_CAP - (new_today - seo_today))]   # site first emails capped at SITE_CAP/day
+    due = [d for d in due if d[1] != 0] + seo0 + rest0
     room_new = max(0, DAILY_CAP - new_today)
     due = [d for d in due if d[1] != 0] + [d for d in due if d[1] == 0][:room_new]
     room = len(due)
