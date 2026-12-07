@@ -4,6 +4,8 @@ import { Nav, Footer } from "@/components/site";
 export const metadata: Metadata = {
   title: "Privacy Policy — WebBlaze",
   description: "How WebBlaze collects, uses, and protects your information.",
+  alternates: { canonical: "/privacy" },
+  openGraph: { title: "Privacy Policy — WebBlaze", description: "How WebBlaze collects, uses, and protects your information.", url: "https://webblaze.io/privacy", siteName: "WebBlaze", locale: "en_US", type: "website", images: [{ url: "/logo-wordmark.png" }] },
 };
 
 export default function Privacy() {

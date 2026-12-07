@@ -4,6 +4,8 @@ import { Nav, Footer } from "@/components/site";
 export const metadata: Metadata = {
   title: "Terms & Conditions — WebBlaze",
   description: "The terms that govern WebBlaze's websites and services.",
+  alternates: { canonical: "/terms" },
+  openGraph: { title: "Terms & Conditions — WebBlaze", description: "The terms that govern WebBlaze's websites and services.", url: "https://webblaze.io/terms", siteName: "WebBlaze", locale: "en_US", type: "website", images: [{ url: "/logo-wordmark.png" }] },
 };
 
 export default function Terms() {
