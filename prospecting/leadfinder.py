@@ -28,6 +28,8 @@ SENT = os.path.join(OUT, "sent_personal.json")
 LEADS = os.path.join(OUT, "leads.json")
 DESK = os.path.join(OUT, "lead-desk.html")
 YEAR = datetime.now().year
+DRY = False                                         # --dry-run: rank + print, write nothing
+CONTACT_DAYS = 90                                   # head 12-07: cold-emailed within this many days = off the desk
 FREEMAIL = ("gmail.com", "yahoo.com", "hotmail.com", "aol.com", "outlook.com", "icloud.com", "bellsouth.net", "msn.com", "live.com", "comcast.net", "att.net")
 CHAINS = ("setmore.com", "square.site", "wixsite.com", "linktr.ee", "yellowpages", "mapquest", "servpro", "rotorooter", "mrhandyman", "homeadvisor", "angi.com", "yelp.com", "facebook.com", "wix.com", "godaddysites", "squarespace.com", "weebly.com", "business.site", "mrrooter", "aireserv", "molly maid", "merrymaids", "terminix", "orkin", "statefarm", "allstate", "remax", "kw.com", "coldwellbanker", "century21", "hrblock", "jacksonhewitt")
 TIERS = [  # money signal by trade. (points, keywords)
@@ -84,7 +86,9 @@ def blocklist_cached():
     def go():
         import feed_campaign; return feed_campaign.blocklist()
     v = with_timeout(go, 60, "Instantly blocklist")
-    if v is not None: jsave(BLC, {"t": time.time(), "v": sorted(v)}); return set(v)
+    if v is not None:
+        if not DRY: jsave(BLC, {"t": time.time(), "v": sorted(v)})
+        return set(v)
     return set(c.get("v", []))
 
 
@@ -271,7 +275,7 @@ def find_owners(rows):
             row["streets"] = s.get("streets", [])[:1]
             out[L["domain"]] = row
         except Exception as ex: log("owner error %s: %s" % (L["domain"], ex))
-    verifier.save()
+    if not DRY: verifier.save()
     return out
 
 
@@ -358,7 +362,7 @@ def build_desk(leads):
                   % (L["domain"], re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0]), L.get("niche", ""), L.get("city", ""),
                      "; owner %s <%s>" % (who, em) if who else "", "; ".join(e for _, _, e in L["problems"])))
         rows += f"""<tr><td class=sc title="{esc(parts)}">{L['score']}</td>
-<td><b>{esc(L.get('name') or L['domain'])}</b><br><a href="https://{esc(L['domain'])}" target=_blank>{esc(L['domain'])}</a><br><small>{esc(L.get('niche',''))} · {esc(L.get('city',''))}{(' · %s★ %s reviews' % (L['rating'], L['reviews'])) if L.get('reviews') else ''}{(' · %d yrs' % L['years']) if L.get('years') else ''}</small></td>
+<td>{('<span style="background:#1f8a4c;color:#fff;border-radius:6px;padding:2px 7px;font-size:11px;font-weight:800">REPLIED before (last cold email %s): personal touch only, check with Garbo first (no double-touch)</span><br>' % esc(L.get('last_touch'))) if L.get('replied') else ''}<b>{esc(L.get('name') or L['domain'])}</b><br><a href="https://{esc(L['domain'])}" target=_blank>{esc(L['domain'])}</a><br><small>{esc(L.get('niche',''))} · {esc(L.get('city',''))}{(' · %s★ %s reviews' % (L['rating'], L['reviews'])) if L.get('reviews') else ''}{(' · %d yrs' % L['years']) if L.get('years') else ''}</small></td>
 <td>{esc(who) or '<i>no name</i>'}<br><small>{esc(em)}<br>{esc(st)}</small><br><small>{esc(L.get('phone',''))}</small></td>
 <td><ul>{probs}</ul></td>
 <td><button onclick="cp(this,{json.dumps(prompt)})">Copy build prompt</button><br><button onclick="cp(this,'python3 ~/webblaze/prospecting/leadfinder.py sent {esc(L['domain'])}')">Copy 'mark sent'</button></td></tr>"""
@@ -371,6 +375,80 @@ button{{background:#F7551F;color:#fff;border:0;border-radius:8px;padding:7px 10p
 </style></head><body><h1>Lead desk</h1><small>{len(leads)} ranked leads · built {time.strftime('%b %d %H:%M')} · hover a score for the breakdown · every problem is verified on their live site</small>
 <table><tr><th>Score</th><th>Business</th><th>Owner / email</th><th>Proven problems</th><th>Actions</th></tr>{rows}</table>
 <script>function cp(b,t){{navigator.clipboard.writeText(t);b.textContent='Copied';b.classList.add('ok')}}</script></body></html>""")
+
+
+# ---------- contact history (head 12-07, task 1207-182339) ----------
+def contact_history():
+    """Who got a cold email in the last CONTACT_DAYS days, and who replied. Offline only (Instantly API is 402 since 12-03):
+    - Instantly: the 11-30 final export (last-contact date) + seo/instantly_loaded.json leads that were deleted before the
+      export, and the 4,000 finished leads deleted 11-27 (suppression_deleted.txt). No dates kept for those; all
+      Instantly sending ran 09-07..11-30, so they count as inside the window.
+    - Gmail sequencer: sequence/leads.json step dates.
+    - Replied: Instantly human-reply threads (not 'negative'; opt-outs are on the blocklist anyway), sequencer status
+      replied/booked, and every address in LEAD-STATUS.md (warm leads are always 'replied').
+    Returns {"em": {email: date}, "dom": {domain: date}, "rem": set, "rdom": set}. Raises if a source is missing."""
+    import sequence as SQ
+    csv.field_size_limit(10**9)
+    cutoff = datetime.fromtimestamp(time.time() - CONTACT_DAYS * 86400).strftime("%Y-%m-%d")
+    em, dom, rem, rdom, dead = {}, {}, set(), set(), set()
+    def dkey(e, d=""):
+        e = (e or "").strip().lower(); out = []
+        if "@" in e: out.append(e.split("@")[-1])
+        if d: out.append(SQ._host(d))
+        return e if "@" in e else "", [x for x in out if x and "." in x and x not in SQ._FREE_ALL]
+    def add(e, d, when):
+        e, ds = dkey(e, d)
+        if e: em[e] = max(em.get(e, ""), when)
+        for x in ds: dom[x] = max(dom.get(x, ""), when)
+    def addr(e, d=""):
+        e, ds = dkey(e, d)
+        if e: rem.add(e)
+        rdom.update(ds)
+    with open(SQ.INSTANTLY_CSV, encoding="utf-8", errors="ignore") as f:
+        rows = list(csv.DictReader(f))
+    in_csv = {(r.get("email") or "").strip().lower() for r in rows}
+    for r in rows:
+        t = (r.get("timestamp_last_contact") or "")[:10]
+        if t >= cutoff: add(r.get("email"), r.get("company_domain") or r.get("website"), t)
+    for e in json.load(open(SQ.INSTANTLY_LOADED)):
+        if e.strip().lower() not in in_csv: add(e, "", "2026-11-30")
+    sup = os.path.join(os.path.dirname(SQ.INSTANTLY_CSV), "suppression_deleted.txt")   # 4,000 finished leads deleted 11-27
+    for e in open(sup).read().split():
+        if "@" in e and not e.endswith(".invalid"): add(e, "", "2026-11-27")
+    db = SQ.jload(SQ.DB, None)
+    if db is None: raise RuntimeError("sequencer DB missing: %s" % SQ.DB)
+    for x in db:
+        t = max((s.get("sent_at") or "")[:10] for s in x.get("steps") or [{}])
+        if t and t >= cutoff:
+            for e in (x.get("to"), x.get("fallback")): add(e, x.get("domain"), t)
+            add("", x.get("domain"), t)
+        if x.get("status") in ("replied", "booked"):
+            addr(x.get("to"), x.get("domain")); addr(x.get("fallback"))
+        if x.get("status") in ("bounced", "optout"): dead.add(SQ._host(x.get("domain")))   # never flag these as 'replied'
+    thr = os.path.join(os.path.dirname(SQ.INSTANTLY_CSV), "threads_with_human_replies.jsonl")
+    for line in open(thr):
+        t = json.loads(line)
+        if t.get("classified") == "negative": continue
+        for m in t.get("messages", []): addr(m.get("lead"))
+    for e in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", open(os.path.join(HERE, "LEAD-STATUS.md")).read()):
+        if not e.lower().endswith(("webblaze.io", "appwebblaze.com")): addr(e)
+    if len(em) < 1000: raise RuntimeError("contact history looks empty (%d emails)" % len(em))
+    return {"em": em, "dom": dom, "rem": rem, "rdom": rdom - dead, "dead": dead}
+
+
+def touched(ch, domain, *emails):
+    """(last_contact_date, replied) if this business was cold-emailed in the window, else None.
+    Warm leads (replied anywhere) also return a hit, so they always carry the REPLIED flag."""
+    import sequence as SQ
+    es = [p.strip().lower() for v in emails for p in re.split(r"[\s,;]+", v or "") if "@" in p]
+    ds = [SQ._host(domain)] + [e.split("@")[-1] for e in es]
+    ds = [d for d in ds if d and d not in SQ._FREE_ALL]
+    when = max([ch["em"].get(e, "") for e in es] + [ch["dom"].get(d, "") for d in ds] + [""])
+    site = SQ._host(domain)   # replied = THIS business answered: its own domain, or an address on its own domain / a freemail.
+    # A shared platform inbox (support@webador.com sits on dozens of sites) must not flag every site as replied.
+    replied = site in ch["rdom"] or any(e in ch["rem"] and e.split("@")[-1] in (site, *SQ._FREE_ALL) for e in es)
+    if site in ch["dead"]: replied = False
+    return (when or "?", replied) if (when or replied) else None
 
 
 # ---------- main flows ----------
@@ -387,6 +465,17 @@ def rank(args, only=None):
         if args.city and args.city.lower() not in (r.get("city") or "").lower(): continue
         rows.append(r)
     log("pool %d -> eligible %d" % (len(P), len(rows)))
+    # Head 12-07 (task 1207-182339): leads that got a cold email in the last 90 days (Instantly or Gmail sequencer) are OFF
+    # the desk. Exception: anyone who replied stays, flagged "REPLIED", so Zayden can do a personal touch.
+    ch = contact_history()   # raises if the data is missing: never build the desk blind
+    keep, n_out, n_rep = [], 0, 0
+    for r in rows:
+        hit = touched(ch, r["domain"], r.get("email"))
+        if hit and not hit[1]: n_out += 1; continue
+        if hit: r = dict(r, replied=hit[1], last_touch=hit[0]); n_rep += 1
+        keep.append(r)
+    rows = keep
+    log("contacted in last %d days (Instantly + sequencer): %d dropped, %d kept as REPLIED -> eligible %d" % (CONTACT_DAYS, n_out, n_rep, len(rows)))
     rows.sort(key=lambda r: -prelim(r, cache))
     top = rows[: args.deep] if only is None else rows
     todo = [r["domain"] for r in top if r["domain"] not in deep_cache or args.refresh]
@@ -399,24 +488,11 @@ def rank(args, only=None):
         for i, (d, res) in enumerate(zip(todo, ex.map(timed, todo)), 1):
             deep_cache[d] = res
             if i % 25 == 0: log("  audited %d/%d" % (i, len(todo)))
-    jsave(DEEP, deep_cache)
-    def _status():
-        import leads as lm; return lm.campaign_status()
-    contacted = with_timeout(_status, 180, "Instantly contacted-status") or {}
-    if not contacted:   # Instantly API is 402 since 12-03: use the offline export + the Gmail sequencer instead (wb-2, 12-07)
-        try:
-            import sequence as SQ
-            em, dom = SQ.instantly_seen(); db = SQ.jload(SQ.DB, [])
-            em = em | {(x.get("to") or "").lower() for x in db}; dom = dom | {SQ._host(x.get("domain") or "") for x in db}
-            for r in rows:
-                e = (r.get("email") or "").strip().lower()
-                if e and (e in em or SQ._host(r["domain"]) in dom): contacted[e] = "offline"
-            log("contacted-status from offline Instantly export + sequencer: %d of %d eligible" % (len(contacted), len(rows)))
-        except Exception as ex: log("offline contacted-status failed: %s" % ex)
+    if not DRY: jsave(DEEP, deep_cache)
     scored = []
     for r in top:
         dp = deep_cache.get(r["domain"], {})
-        s, parts = score(r, dp, None, contacted.get((r.get("email") or "").lower()))
+        s, parts = score(r, dp, None, False)
         scored.append((s, r, dp, parts))
     scored.sort(key=lambda x: -x[0])
     pick = [x for x in scored if x[0] > 0][: args.limit * (2 if args.owners else 1)]
@@ -425,20 +501,24 @@ def rank(args, only=None):
     for s, r, dp, parts in pick:
         o = owners.get(r["domain"])
         if o:
+            hit = touched(ch, r["domain"], r.get("email"), o.get("best_email"))   # owner address can be a freemail we already emailed
+            if hit and not hit[1]: log("  dropped %s: owner email already cold-emailed %s" % (r["domain"], hit[0])); continue
+            if hit: r = dict(r, replied=True, last_touch=hit[0])
             r = {**r, "years": o.get("years") or r.get("years")}
-            s, parts = score(r, dp, o, contacted.get((r.get("email") or "").lower()))
+            s, parts = score(r, dp, o, False)
         final.append(dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o))
     final.sort(key=lambda x: -x["score"]); final = final[: args.limit]
     try:
         if args.reviews: enrich_reviews(final)
-        for L in final: L["score"], L["parts"] = score(L, deep_cache.get(L["domain"], {}), L.get("owner"), contacted.get((L.get("email") or "").lower()))
+        for L in final: L["score"], L["parts"] = score(L, deep_cache.get(L["domain"], {}), L.get("owner"), False)
         final.sort(key=lambda x: -x["score"])
     except Exception as e: log("review enrichment skipped (%s)" % str(e)[:60])
-    jsave(LEADS, final); build_desk(final)
+    if DRY: log("DRY RUN: nothing written (leads.json, desk, caches untouched)")
+    else: jsave(LEADS, final); build_desk(final)
     for L in final:
         o = L.get("owner") or {}
-        print("%3d  %-34s %-26s %s %s | %s" % (L["score"], L["domain"][:34], (L.get("niche") or "")[:26], (o.get("owner_first") or "-"), o.get("best_email") or L.get("email") or "", "; ".join(e for _, _, e in L["problems"])[:90]))
-    log("wrote %s (%d leads)" % (DESK, len(final)))
+        print("%3d %s %-34s %-26s %s %s | %s" % (L["score"], "REPLIED" if L.get("replied") else "       ", L["domain"][:34], (L.get("niche") or "")[:26], (o.get("owner_first") or "-"), o.get("best_email") or L.get("email") or "", "; ".join(e for _, _, e in L["problems"])[:90]))
+    log("%s %s (%d leads)" % ("would write" if DRY else "wrote", DESK, len(final)))
     return final
 
 
@@ -452,8 +532,10 @@ def main():
         s.add_argument("--city", default="" if name == "rank" else None, dest="city" if name == "rank" else "city_filter")
         s.add_argument("--owners", action="store_true"); s.add_argument("--refresh", action="store_true")
         s.add_argument("--reviews", action="store_true", help="open Google Maps place pages for review counts (slow, can be throttled)")
+        s.add_argument("--dry-run", action="store_true", help="rank and print, but write nothing (no leads.json, desk or cache saves)")
     sub.add_parser("desk"); sub.add_parser("sent").add_argument("domain")
     a = ap.parse_args()
+    global DRY; DRY = bool(getattr(a, "dry_run", False))
     if a.cmd == "desk":
         build_desk(jload(LEADS, [])); subprocess.run(["open", "-a", "Google Chrome", DESK]); return
     if a.cmd == "sent":
@@ -463,7 +545,7 @@ def main():
         found = scrape_rich(a.niche, a.city)
         extra = {r["domain"]: r for r in jload(EXTRA, [])}
         for r in found: extra[r["domain"]] = {**extra.get(r["domain"], {}), **r}
-        jsave(EXTRA, list(extra.values()))
+        if not DRY: jsave(EXTRA, list(extra.values()))
         log("found %d businesses with websites (%d with review counts)" % (len(found), sum(1 for r in found if r.get("reviews"))))
         a.niche, a.city = "", ""
         rank(a, only={r["domain"] for r in found})

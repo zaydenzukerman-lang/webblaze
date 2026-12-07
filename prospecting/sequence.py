@@ -325,9 +325,10 @@ def queue(limit):
     pool = sorted(jload(LF_LEADS, []), key=lambda L: (L["domain"] not in pv, -L["score"]))   # leads with a finished preview go first
     for L in pool:
         if L["domain"] in have or L["domain"] in sent_lf: continue
+        if L.get("replied"): continue   # 12-07: desk keeps past repliers for Zayden's personal touch; never a cold email
         o = L.get("owner") or {}
         to, fb = pick_to(o, L)
-        if not to: continue
+        if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
         # Business name: the Google Maps listing name first (what the owner calls it), registry name second.
