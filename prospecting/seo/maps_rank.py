@@ -125,8 +125,8 @@ def search(query, lat=None, lng=None, max_scrolls=14, page=None):
             t = (pg.inner_text("body") or "").lower()
             out["blocked"] = any(s in t for s in ("unusual traffic", "captcha", "not a robot"))
             return []
-        last, t0 = 0, time.time()
-        for _ in range(max_scrolls):
+        last, t0, stall, n = 0, time.time(), 0, 0
+        while n < max_scrolls:     # 12-07: Google loads the next 10 slower now; one 1.5s no-growth check stopped every search at 20
             if time.time() - t0 > 60:
                 break
             try:
@@ -136,8 +136,12 @@ def search(query, lat=None, lng=None, max_scrolls=14, page=None):
             pg.wait_for_timeout(1500)
             h = pg.eval_on_selector('div[role="feed"]', "el => el.scrollHeight")
             if h == last:
-                break
-            last = h
+                stall += 1          # no growth yet: wait again (4 strikes, ~12s = real end of the list); a stall does not use up a scroll
+                if stall >= 4:
+                    break
+                pg.wait_for_timeout(1500)
+                continue
+            stall, last, n = 0, h, n + 1
         return pg.evaluate(_CARDS_JS)
 
     if page is not None:
