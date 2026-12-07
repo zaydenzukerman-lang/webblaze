@@ -468,6 +468,37 @@ def sync_instantly_status(db, save=True):
     return db
 
 
+SCAN_BOXES = ["[Gmail]/All Mail", "[Gmail]/Spam"]   # 12-07: All Mail = inbox + archived; Spam is NOT in All Mail
+
+def scan_boxes(since):
+    """12-07 (head task 1207-035637-af0e): check() only read INBOX, so the taxez 552 bounce that Gmail filed in
+    Spam was missed and the lead stayed 'sent' (follow-up still due). Read-only scan of All Mail (minus our own sent
+    mail, else our follow-ups' In-Reply-To would look like replies) + Spam. Falls back to INBOX if All Mail can't open.
+    Duplicate copies (same Message-ID) are skipped. Headers come in one batched fetch per box.
+    Returns ([(box, uid, header_msg)], {box: imap_conn})."""
+    msgs, conns, seen = [], {}, set()
+    boxes = list(SCAN_BOXES)
+    for box in boxes:
+        try: m = imap('"%s"' % box if " " in box else box)
+        except Exception as e:
+            log("check: can't open %s (%s)" % (box, e))
+            if box.endswith("All Mail") and "INBOX" not in boxes: boxes.append("INBOX")
+            continue
+        conns[box] = m
+        q = ("SINCE", since, "NOT", "FROM", USER) if box.endswith("All Mail") else ("SINCE", since)
+        _, data = m.uid("search", None, *q); uids = (data[0].split() if data and data[0] else [])[-1000:]
+        if not uids: continue
+        _, rows = m.uid("fetch", b",".join(uids), "(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE IN-REPLY-TO MESSAGE-ID)])")
+        for r in rows:
+            if not isinstance(r, tuple): continue
+            u = re.search(rb"UID (\d+)", r[0]); h = email.message_from_bytes(r[1])
+            if not u: continue
+            mid = (h["Message-ID"] or "").strip()
+            if mid and mid in seen: continue
+            seen.add(mid); msgs.append((box, u.group(1), h))
+    return msgs, conns
+
+
 def check(db=None, save=True):
     """Replies, bookings, bounces since each lead's step 0. Returns list of events."""
     db = db if db is not None else jload(DB, []); events = []
@@ -476,21 +507,22 @@ def check(db=None, save=True):
     live = [x for x in db if x["status"] in ("sent", "bounced") and x["steps"]]
     if not live: return events
     since = min(x["steps"][0]["sent_at"] for x in live)[:10]
-    m = imap(); d = datetime.fromisoformat(since).strftime("%d-%b-%Y")
-    _, data = m.uid("search", None, "SINCE", d); uids = data[0].split()
-    msgs = []
-    for u in uids[-400:]:
-        _, y = m.uid("fetch", u, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE IN-REPLY-TO)])")
-        msgs.append((u, email.message_from_bytes(y[0][1])))
+    d = datetime.fromisoformat(since).strftime("%d-%b-%Y")
+    msgs, conns = scan_boxes(d)
+    bodies = {}                                  # 12-07: body cache -- check() used to re-fetch every bounce body once per live lead
+    def fetch_full(box, u):
+        if (box, u) not in bodies:
+            _, y = conns[box].uid("fetch", u, "(BODY.PEEK[])"); bodies[(box, u)] = email.message_from_bytes(y[0][1])
+        return bodies[(box, u)]
     for x in live:
         dom = x["domain"]; mids = {s.get("message_id") for s in x["steps"]}
-        for u, h in msgs:
+        for box, u, h in msgs:
             frm = hdr(h["From"]).lower(); irt = (h["In-Reply-To"] or "").strip(); subj = hdr(h["Subject"])
             is_bounce = "mailer-daemon" in frm or "postmaster" in frm or re.search(r"delivery status notification|undeliverable|delivery has failed|returned mail|failure notice", subj, re.I)
             if not is_bounce and (("@" + dom) in frm or x["to"].lower() in frm or irt in mids):
                 x["status"] = "replied"; x["notes"] = "reply %s: %s" % (hdr(h["Date"])[:16], subj[:60])
                 try:                                                   # opt-out? -> blocklist in Instantly too, so no campaign ever emails them
-                    _, full = m.uid("fetch", u, "(BODY.PEEK[])"); body = body_text(email.message_from_bytes(full[0][1]))
+                    body = body_text(fetch_full(box, u))
                     body = re.split(r"\n\s*On .{5,140}wrote:|\n>", body)[0]
                     import closer
                     if closer.classify(frm, subj, body) == "negative":
@@ -501,18 +533,21 @@ def check(db=None, save=True):
                 except Exception as e: log("opt-out check failed for %s: %s" % (x["to"], e))
                 events.append(("reply", x, subj)); break
             if "calendly" in frm and "new event" in subj.lower():
-                _, full = m.uid("fetch", u, "(BODY.PEEK[])"); t = body_text(email.message_from_bytes(full[0][1])).lower()
+                t = body_text(fetch_full(box, u)).lower()
                 if x["to"].lower() in t or ("@" + dom) in t:
                     x["status"] = "booked"; x["notes"] = "booked: " + subj[:70]; events.append(("booked", x, subj)); break
             if is_bounce and (irt in mids or True):
-                _, full = m.uid("fetch", u, "(BODY.PEEK[])"); t = body_text(email.message_from_bytes(full[0][1])).lower()
+                t = body_text(fetch_full(box, u)).lower()
                 if x["to"].lower() in t and x["status"] != "bounced":
-                    events.append(("bounce", x, x["to"]))
+                    events.append(("bounce", x, x["to"] + ("" if box == "INBOX" or box.endswith("All Mail") else " [found in %s]" % box)))
                     if x["fallback"]:
                         x["notes"] = "bounced %s -> resend to %s" % (x["to"], x["fallback"]); x["to"], x["fallback"] = x["fallback"], ""
                         x["steps"] = []; x["status"] = "approved"      # resend step 0 to the business inbox
                     else: x["status"] = "bounced"
                     break
+    for c in conns.values():
+        try: c.logout()
+        except Exception: pass
     if save: jsave(DB, db)
     for ev, x, s in events: log("%s: %s (%s) %s" % (ev, x["business"], x["domain"], s[:50]))
     try:                                          # instant phone alert (2026-11-04)
