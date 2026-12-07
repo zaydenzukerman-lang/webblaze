@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+"""
+LeadFinder — WebBlaze's own lead engine. Finds businesses worth a personal email + preview.
+
+A GOOD lead = real local business + a site problem we can prove + money signals + the OWNER's own email.
+
+  python3 leadfinder.py rank  [--limit 30] [--niche attorney] [--city "Fort Lauderdale"] [--owners] [--deep 300]
+        score the 24k Google-Maps pool (cached audits) -> deep-audit the top --deep -> rank -> (optionally) find owners
+  python3 leadfinder.py find "chiropractor" "Hollywood FL" [--owners]
+        scrape Google Maps NOW for that niche/city WITH ratings + review counts, add to the pool, then rank them
+  python3 leadfinder.py desk            open leadfinder/lead-desk.html (ranked leads, evidence, owner email, actions)
+  python3 leadfinder.py sent <domain>   mark a business as personally emailed (never shown again)
+
+Outputs: leadfinder/leads.json + leadfinder/lead-desk.html. Every "problem" carries exact evidence; nothing is invented.
+"""
+import argparse, csv, html, json, os, re, socket, ssl, subprocess, sys, time, urllib.parse, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "leadfinder"); os.makedirs(OUT, exist_ok=True)
+sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "ownerfinder"))
+import site_audit                                   # fetch(), audit(), cache
+MASTER = os.path.join(HERE, "leads_maps_master.csv")
+EXTRA = os.path.join(OUT, "pool_extra.json")        # leads from `find` (have rating/reviews/address)
+DEEP = os.path.join(OUT, "deep_cache.json")
+SENT = os.path.join(OUT, "sent_personal.json")
+LEADS = os.path.join(OUT, "leads.json")
+DESK = os.path.join(OUT, "lead-desk.html")
+YEAR = datetime.now().year
+FREEMAIL = ("gmail.com", "yahoo.com", "hotmail.com", "aol.com", "outlook.com", "icloud.com", "bellsouth.net", "msn.com", "live.com", "comcast.net", "att.net")
+CHAINS = ("setmore.com", "square.site", "wixsite.com", "linktr.ee", "yellowpages", "mapquest", "servpro", "rotorooter", "mrhandyman", "homeadvisor", "angi.com", "yelp.com", "facebook.com", "wix.com", "godaddysites", "squarespace.com", "weebly.com", "business.site", "mrrooter", "aireserv", "molly maid", "merrymaids", "terminix", "orkin", "statefarm", "allstate", "remax", "kw.com", "coldwellbanker", "century21", "hrblock", "jacksonhewitt")
+TIERS = [  # money signal by trade. (points, keywords)
+    (6, ("attorney", "law", "lawyer", "dentist", "dental", "doctor", "medical", "clinic", "dermatolog", "orthodont", "chiropract", "physical therapy", "real estate", "property management", "realtor", "insurance", "accountant", "cpa", "tax", "marina", "yacht", "med spa", "plastic surg", "veterinar", "mortgage", "title company", "architect")),
+    (4, ("hvac", "air conditioning", "plumb", "electric", "roof", "pool", "solar", "general contractor", "kitchen", "cabinet", "flooring", "fence", "glass", "garage door", "pest", "mover", "moving", "auto body", "auto repair", "collision", "detailing", "towing", "tree service", "paving", "concrete", "impact window", "remodel")),
+    (2, ("landscap", "lawn", "cleaning", "handyman", "painting", "restaurant", "catering", "bakery", "salon", "barber", "gym", "tutor", "photograph", "printing", "upholster", "locksmith", "machine shop", "welding", "boat", "sign")),
+]
+# Only matched against VISIBLE text (tags/scripts/attributes stripped), so contact-form fields like "Your Name" don't count.
+PLACEHOLDER = re.compile(r"lorem ipsum|yourdomain\.com|yourname@|copyright[^.]{0,40}by your name|home \| mysite|just another wordpress site|(?:web\s*)?site is (?:currently )?under construction|site is being built|this is a sample (?:page|text)|replace this (?:text|with your)|insert your text here", re.I)
+STRIP = re.compile(r"<(script|style|noscript|svg|template)[^>]*>.*?</\1>|<!--.*?-->|<[^>]+>", re.I | re.S)
+FILE_SRC = re.compile(r"""src=["'](file:///|[A-Za-z]:[\\/])[^"']*""", re.I)
+TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
+GENERIC_TITLE = re.compile(r"^\s*(home|index|untitled|welcome|my site|new page|website|home page|default)\s*$|mysite|just another|index of|wix\.com|weebly", re.I)
+OLD_BUILDER = re.compile(r"FrontPage\.Editor|Microsoft FrontPage|homestead\.com|yola\.com|sitebuilder\.com|GoDaddy Website Builder|Adobe GoLive|Netscape Composer|Dreamweaver MX|<frameset", re.I)
+SPAM_HREF = re.compile(r"""href=["'](https?://[^"'/]*(?:oakley|jersey|pandora|viagra|cialis|casino|replica|rolex|louboutin|ugg|nfljerseys|cheapjerseys|payday|poker|betting|slot|essay|porn|xxx)[^"'/]*)""", re.I)
+VIEWPORT = re.compile(r'<meta[^>]+name=["\']viewport', re.I)
+
+
+def jload(p, d):
+    try: return json.load(open(p))
+    except Exception: return d
+def jsave(p, o): json.dump(o, open(p, "w"), indent=1)
+def log(m): print(time.strftime("%H:%M:%S"), m, flush=True)
+
+
+# ---------- pool ----------
+def pool():
+    rows = {}
+    with open(MASTER, encoding="utf-8", errors="ignore") as f:
+        for r in csv.DictReader(f):
+            d = (r.get("domain") or "").lower().strip().removeprefix("www.")
+            if d and "." in d: rows[d] = dict(r, domain=d)
+    for r in jload(EXTRA, []):
+        rows[r["domain"]] = {**rows.get(r["domain"], {}), **r}
+    return rows
+
+
+def with_timeout(fn, secs, what):
+    """Run a slow network call in a thread; give up after `secs` so the ranker never hangs on Instantly."""
+    import threading
+    res = {}
+    def go():
+        try: res["v"] = fn()
+        except Exception as e: res["e"] = str(e)[:80]
+    t = threading.Thread(target=go, daemon=True); t.start(); t.join(secs)
+    if "v" in res: return res["v"]
+    log("%s unavailable (%s)" % (what, res.get("e", "timed out after %ds" % secs))); return None
+
+
+BLC = os.path.join(OUT, "blocklist_cache.json")
+def blocklist_cached():
+    c = jload(BLC, {})
+    if c and time.time() - c.get("t", 0) < 12 * 3600: return set(c["v"])
+    def go():
+        import feed_campaign; return feed_campaign.blocklist()
+    v = with_timeout(go, 60, "Instantly blocklist")
+    if v is not None: jsave(BLC, {"t": time.time(), "v": sorted(v)}); return set(v)
+    return set(c.get("v", []))
+
+
+def exclusions():
+    sent = set(jload(SENT, []))
+    desk = {x.get("to", "").split("@")[-1].lower() for x in jload(os.path.join(HERE, "reply_desk.json"), [])}
+    previews = {d for d in os.listdir(os.path.join(HERE, "..", "public")) if os.path.isdir(os.path.join(HERE, "..", "public", d))}
+    return sent, desk, previews, blocklist_cached()
+
+
+# ---------- deep audit (exact evidence only) ----------
+def cert_info(d):
+    try:
+        with socket.create_connection((d, 443), timeout=8) as s, ssl.create_default_context().wrap_socket(s, server_hostname=d):
+            return {"valid": True}
+    except ssl.SSLCertVerificationError as e:
+        info = {"valid": False, "reason": getattr(e, "verify_message", str(e))[:70]}
+        try:
+            with socket.create_connection((d, 443), timeout=8) as s, ssl._create_unverified_context().wrap_socket(s, server_hostname=d) as ss:
+                pem = ssl.DER_cert_to_PEM_cert(ss.getpeercert(True))
+            o = subprocess.run(["openssl", "x509", "-noout", "-enddate", "-subject"], input=pem.encode(), capture_output=True, timeout=10).stdout.decode()
+            m = re.search(r"notAfter=(.+)", o); info["expired"] = m.group(1).strip() if m else ""
+            info["self_signed"] = "CN=" + d in o and "issuer" not in o
+        except Exception: pass
+        return info
+    except Exception as e:
+        return {"valid": None, "reason": str(e)[:60]}
+
+
+def fetch_bounded(url, connect=12, budget=20):
+    """Like site_audit.fetch but with a hard wall-clock budget: some servers trickle bytes forever
+    (lightchiropracticcare.com took 34 minutes) and a per-read timeout never fires."""
+    t0 = time.time()
+    req = urllib.request.Request(url, headers={"User-Agent": site_audit.UA, "Accept": "text/html"})
+    r = urllib.request.urlopen(req, timeout=connect, context=ssl.create_default_context())
+    ttfb = time.time() - t0
+    chunks, size = [], 0
+    while size < 900_000 and time.time() - t0 < budget:
+        c = r.read(65536)
+        if not c: break
+        chunks.append(c); size += len(c)
+    return b"".join(chunks).decode("utf-8", "ignore"), ttfb, r.geturl()
+
+
+def deep_audit(d):
+    """-> dict(problems=[(kind, points, evidence)], modern=bool, title, year, ...) — HTML fetched once."""
+    res = {"domain": d, "problems": [], "modern": False}
+    html_, secs, final = None, None, ""
+    for u in ("https://" + d, "http://" + d):
+        try: html_, secs, final = fetch_bounded(u); break
+        except urllib.error.HTTPError as e: res["http_error"] = e.code; return res
+        except Exception: continue
+    if html_ is None:
+        res["problems"].append(("down", 10, "site did not load on https or http")); return res
+    res.update(secs=round(secs, 1), final=final)
+    P = res["problems"]
+    if not final.startswith("https://"):
+        c = cert_info(d)
+        if c.get("valid") is False:
+            ev = "certificate invalid (%s)" % c["reason"] + (", expired %s" % c["expired"] if c.get("expired") else "")
+            P.append(("cert", 8, ev))
+        else:
+            P.append(("insecure", 7, "no https; browsers show \"Not secure\""))
+    if not VIEWPORT.search(html_): P.append(("mobile", 6, "no viewport meta tag; not built for phones"))
+    vis = re.sub(r"\s+", " ", html.unescape(STRIP.sub(" ", html_)))
+    m = PLACEHOLDER.search(vis)
+    if m: P.append(("placeholder", 8, 'placeholder text visible on page: "%s"' % vis[max(0, m.start() - 15):m.end() + 20].strip()[:70]))
+    spam = sorted({urllib.parse.urlparse(u).netloc.removeprefix("www.") for u in SPAM_HREF.findall(html_)} - {d})
+    if spam: P.append(("hacked", 12, "hidden spam links to %s" % ", ".join(spam[:3])))
+    m = FILE_SRC.search(html_)
+    if m: P.append(("localfile", 7, "image loads from the owner's own computer: %s" % m.group(0)[5:70]))
+    t = TITLE_RE.search(html_); title = re.sub(r"\s+", " ", html.unescape(t.group(1))).strip() if t else ""
+    res["title"] = title[:90]
+    if not title: P.append(("title", 3, "page has no <title>"))
+    elif GENERIC_TITLE.search(title): P.append(("title", 4, 'page title is "%s"' % title[:60]))
+    tail = html_[-60000:]
+    if not site_audit.DYNAMIC_YEAR.search(tail):
+        ys = [max(int(y) for y in mm.groups() if y) for mm in site_audit.YEAR_RE.finditer(tail)]
+        y = max(ys) if ys else None; res["year"] = y
+        if y and 1995 <= y <= YEAR - 5: P.append(("outdated", 6, "footer copyright says %d" % y))
+        elif y and y <= YEAR - 2: P.append(("outdated", 3, "footer copyright says %d" % y))
+    m = OLD_BUILDER.search(html_)
+    if m: P.append(("oldbuilder", 3, "built with %s" % m.group(0)[:40]))
+    if secs and secs >= 4: P.append(("slow", 3, "took %.0f seconds to start loading" % secs))
+    # broken images: sample up to 6 absolute/relative img srcs with HEAD
+    srcs = re.findall(r"""<img[^>]+src=["']([^"']+)""", html_, re.I)[:12]
+    bad, t_img = [], time.time()
+    for s in [s for s in srcs if not s.startswith(("data:", "file:"))][:6]:
+        if time.time() - t_img > 15: break                      # image checks get 15s total per site
+        u = urllib.parse.urljoin(final or "https://" + d, s)
+        try:
+            rq = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
+            urllib.request.urlopen(rq, timeout=5, context=ssl._create_unverified_context())
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 404, 410): bad.append((u.split("/")[-1][:40], e.code))
+        except Exception: pass
+    if bad: P.append(("brokenimg", 4, "%d broken image%s (e.g. %s -> %d)" % (len(bad), "s" if len(bad) > 1 else "", bad[0][0], bad[0][1])))
+    res["modern"] = not P and final.startswith("https://") and bool(VIEWPORT.search(html_)) and (res.get("year") in (None, YEAR, YEAR - 1))
+    return res
+
+
+def problem_points(probs):
+    kinds = {}
+    for k, p, _ in probs: kinds[k] = max(kinds.get(k, 0), p)
+    return min(sum(kinds.values()), 22)
+
+
+def tier(niche):
+    n = (niche or "").lower()
+    for pts, kws in TIERS:
+        if any(k in n for k in kws): return pts
+    return 0
+
+
+# ---------- scoring ----------
+def prelim(r, cache):
+    """Cheap score from the cached basic audit, used to pick who gets a deep audit."""
+    a = cache.get(r["domain"], {})
+    s = tier(r.get("niche"))
+    if a.get("down"): s += 8
+    if a.get("ok"):
+        if a.get("https") is False: s += 7
+        if a.get("mobile") is False: s += 6
+        y = a.get("year")
+        if y and y <= YEAR - 5: s += 6
+        elif y and y <= YEAR - 2: s += 3
+        if (a.get("secs") or 0) >= 4: s += 3
+    if r.get("reviews"): s += 6 if int(r["reviews"]) >= 50 else 3 if int(r["reviews"]) >= 20 else 0
+    if any(c in r["domain"] for c in CHAINS): s -= 20
+    return s
+
+
+def score(r, deep, owner, contacted):
+    parts = {}
+    parts["site problems"] = problem_points(deep.get("problems", []))
+    parts["trade value"] = tier(r.get("niche"))
+    rv = int(r.get("reviews") or 0)
+    if rv: parts["reviews"] = 6 if rv >= 50 else 3 if rv >= 20 else 1
+    if r.get("rating") and float(r["rating"]) >= 4.5: parts["rating"] = 2
+    if r.get("years") and r["years"] >= 10: parts["years in business"] = 3
+    if r.get("phone"): parts["phone"] = 1
+    if owner:
+        if owner.get("owner_first"): parts["owner named"] = 5
+        st, basis = owner.get("email_status", ""), owner.get("email_basis", "")
+        if basis.startswith("found-on-site") or st == "valid": parts["owner email verified"] = 8
+        elif owner.get("best_email") and st in ("catchall", "unknown"): parts["owner email (guess)"] = 4
+    if (r.get("email") or "").split("@")[-1].lower() in FREEMAIL: parts["freemail"] = -1
+    if contacted: parts["already got a cold email"] = -3
+    if any(c in r["domain"] for c in CHAINS): parts["chain/franchise"] = -20
+    if deep.get("modern"): parts["site already modern"] = -100
+    if deep.get("http_error") and not deep.get("problems"): parts["bot-blocked (unverified)"] = -15
+    return sum(parts.values()), parts
+
+
+# ---------- owners (reuse ownerfinder) ----------
+def find_owners(rows):
+    import run as of_run, website, verify, sqlite3
+    from match import Matcher
+    # SMTP verification is OFF: our home IP is on Spamhaus PBL (every residential IP is), so mail servers refuse the check.
+    # Owner emails are "found on site" (certain) or "pattern guess" (first@ / first.last@). Verify later with a paid API if needed.
+    of_run.ensure_db(); matcher = Matcher(); verifier = verify.Verifier(enabled=False)
+    def crawl(L):
+        try: return website.extract(website.crawl(L["domain"], L.get("website"), False), matcher.firstnames, L["domain"])
+        except Exception as ex: return {"names": [], "legal": [], "zips": [], "streets": [], "people": [], "emails": [], "other_emails": [], "pages": [], "error": str(ex)[:80]}
+    leads = [dict(domain=r["domain"], website=r.get("website") or "https://" + r["domain"], lead_email=r.get("email") or "", niche=r.get("niche", ""), city=r.get("city", "")) for r in rows]
+    with ThreadPoolExecutor(12) as ex: sites = list(ex.map(crawl, leads))
+    db = sqlite3.connect(os.path.join(HERE, "ownerfinder", "data", "sunbiz.db"))
+    out = {}
+    for L, s in zip(leads, sites):
+        try:
+            row = of_run.process(L, s, matcher, verifier)
+            if row.get("sunbiz_doc"):
+                fd = db.execute("select file_date from ent where doc=?", (row["sunbiz_doc"],)).fetchone()
+                if fd and fd[0] and len(fd[0]) == 8: row["years"] = YEAR - int(fd[0][-4:])
+            row["streets"] = s.get("streets", [])[:1]
+            out[L["domain"]] = row
+        except Exception as ex: log("owner error %s: %s" % (L["domain"], ex))
+    verifier.save()
+    return out
+
+
+# ---------- Google Maps scrape WITH ratings ----------
+def scrape_rich(niche, city, max_scrolls=10):
+    from playwright.sync_api import sync_playwright
+    q = "%s %s" % (niche, city); url = "https://www.google.com/maps/search/" + urllib.parse.quote(q)
+    with sync_playwright() as p:
+        b = p.chromium.launch(headless=True); pg = b.new_page(locale="en-US", viewport={"width": 1400, "height": 900}); pg.goto(url, timeout=45000)
+        try: pg.click('button[aria-label*="Accept"], form[action*="consent"] button', timeout=3000)
+        except Exception: pass
+        try: pg.wait_for_selector('div[role="feed"]', timeout=15000)
+        except Exception:
+            body = (pg.inner_text("body") or "")[:400].lower()
+            if "unusual traffic" in body or "captcha" in body or "sorry" in body:
+                b.close(); log("Google Maps is blocking automated searches right now (captcha). Try again later or use `rank`."); return []
+        last, t_start = 0, time.time()
+        for _ in range(max_scrolls):
+            if time.time() - t_start > 60: break
+            try: pg.eval_on_selector('div[role="feed"]', "el => el.scrollBy(0, el.scrollHeight)")
+            except Exception: break
+            time.sleep(1.4)
+            h = pg.eval_on_selector('div[role="feed"]', "el => el.scrollHeight")
+            if h == last: break
+            last = h
+        cards = pg.evaluate("""() => [...document.querySelectorAll('div[role="feed"] > div')].map(c => {
+            const a = c.querySelector('a[href*="/maps/place/"]'); if (!a) return null;
+            const r = c.querySelector('span[role="img"][aria-label*="star"]');
+            const w = c.querySelector('a[data-value="Website"]');
+            const t = c.innerText || '';
+            const ph = (t.match(/\\(?\\d{3}\\)?[ .-]\\d{3}[ .-]\\d{4}/) || [''])[0];
+            return {name: a.getAttribute('aria-label'), maps: a.href, stars: r ? r.getAttribute('aria-label') : '', website: w ? w.href : '', phone: ph, text: t.slice(0, 300)};
+        }).filter(Boolean)""")
+        out = []
+        for c in cards:
+            if not c["website"]: continue
+            d = urllib.parse.urlparse(c["website"]).netloc.lower().removeprefix("www.")
+            if not d or any(s in d for s in CHAINS): continue
+            m = re.search(r"([\d.]+) stars?(?: ([\d,]+) review)?", c["stars"] or "")
+            lines = [x.strip() for x in (c["text"] or "").split("\n") if x.strip()]
+            addr = next((x.split("·")[-1].strip() for x in lines if "·" in x and re.search(r"\d", x.split("·")[-1])), "")
+            out.append(dict(name=c["name"], website=c["website"], domain=d, phone=c["phone"], city=city, niche=niche, source="maps-rich", address=addr,
+                            rating=float(m.group(1)) if m else None, reviews=int(m.group(2).replace(",", "")) if m and m.group(2) else None, maps=c["maps"], email=""))
+        b.close()
+    return out
+
+
+def enrich_reviews(leads, max_pages=12):
+    """The results list hides review COUNTS; a place page shows "(161 reviews)". Only for the final top leads."""
+    todo = [L for L in leads if L.get("maps") and not L.get("reviews")][:max_pages]
+    if not todo: return
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        b = p.chromium.launch(headless=True); pg = b.new_page(locale="en-US")
+        for L in todo:
+            try:
+                pg.goto(L["maps"], timeout=12000, wait_until="domcontentloaded"); pg.wait_for_timeout(1000)
+                t = pg.inner_text("body")
+                m = re.search(r"(\d\.\d)\s*\(([\d,]+)\)", t) or re.search(r"([\d,]+) reviews?", t)
+                if m:
+                    g = m.groups()
+                    L["reviews"] = int(g[-1].replace(",", ""))
+                    if len(g) == 2 and not L.get("rating"): L["rating"] = float(g[0])
+            except Exception: pass
+        b.close()
+    log("review counts fetched for %d leads" % sum(1 for L in todo if L.get("reviews")))
+
+
+# ---------- desk ----------
+def build_desk(leads):
+    def esc(x): return html.escape(str(x or ""))
+    rows = ""
+    for L in leads:
+        probs = "".join("<li><b>%s</b> %s</li>" % (esc(k), esc(e)) for k, _, e in L["problems"]) or "<li>none proven</li>"
+        o = L.get("owner") or {}
+        who = ("%s %s" % (o.get("owner_first", ""), o.get("owner_last", ""))).strip()
+        em = o.get("best_email") or L.get("email") or ""
+        basis = o.get("email_basis", "")
+        st = "found on their site" if basis.startswith("found-on-site") else "pattern guess, may bounce" if o.get("best_email") else "business inbox"
+        fb = L.get("email") if (o.get("best_email") and L.get("email") and L["email"] != o.get("best_email")) else ""
+        st += (" · fallback: %s" % fb) if fb else ""
+        parts = ", ".join("%s %+d" % (k, v) for k, v in L["parts"].items())
+        prompt = ("Build a preview for %s (slug: %s; %s, %s%s). Verified problems: %s. Do the work yourself, no subagents."
+                  % (L["domain"], re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0]), L.get("niche", ""), L.get("city", ""),
+                     "; owner %s <%s>" % (who, em) if who else "", "; ".join(e for _, _, e in L["problems"])))
+        rows += f"""<tr><td class=sc title="{esc(parts)}">{L['score']}</td>
+<td><b>{esc(L.get('name') or L['domain'])}</b><br><a href="https://{esc(L['domain'])}" target=_blank>{esc(L['domain'])}</a><br><small>{esc(L.get('niche',''))} · {esc(L.get('city',''))}{(' · %s★ %s reviews' % (L['rating'], L['reviews'])) if L.get('reviews') else ''}{(' · %d yrs' % L['years']) if L.get('years') else ''}</small></td>
+<td>{esc(who) or '<i>no name</i>'}<br><small>{esc(em)}<br>{esc(st)}</small><br><small>{esc(L.get('phone',''))}</small></td>
+<td><ul>{probs}</ul></td>
+<td><button onclick="cp(this,{json.dumps(prompt)})">Copy build prompt</button><br><button onclick="cp(this,'python3 ~/webblaze/prospecting/leadfinder.py sent {esc(L['domain'])}')">Copy 'mark sent'</button></td></tr>"""
+    open(DESK, "w").write(f"""<!doctype html><html><head><meta charset=utf-8><title>Lead desk</title><style>
+body{{font-family:-apple-system,system-ui,sans-serif;background:#f4f6f8;margin:0;padding:24px;color:#1d2733}}h1{{margin:0 0 4px}}
+table{{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.06);margin-top:16px}}
+th,td{{padding:10px 12px;text-align:left;vertical-align:top;border-bottom:1px solid #eef1f4;font-size:14px}}th{{background:#16130F;color:#fff;font-size:12px;letter-spacing:.04em}}
+td.sc{{font-size:22px;font-weight:800;color:#F7551F;cursor:help}}ul{{margin:0;padding-left:16px}}li{{margin:2px 0}}small{{color:#5b6670}}
+button{{background:#F7551F;color:#fff;border:0;border-radius:8px;padding:7px 10px;font-weight:700;font-size:12px;cursor:pointer;margin:2px 0}}button.ok{{background:#1f8a4c}}
+</style></head><body><h1>Lead desk</h1><small>{len(leads)} ranked leads · built {time.strftime('%b %d %H:%M')} · hover a score for the breakdown · every problem is verified on their live site</small>
+<table><tr><th>Score</th><th>Business</th><th>Owner / email</th><th>Proven problems</th><th>Actions</th></tr>{rows}</table>
+<script>function cp(b,t){{navigator.clipboard.writeText(t);b.textContent='Copied';b.classList.add('ok')}}</script></body></html>""")
+
+
+# ---------- main flows ----------
+def rank(args, only=None):
+    P = pool(); sent, desk, previews, bl = exclusions()
+    cache = site_audit.load_cache(); deep_cache = jload(DEEP, {})
+    rows = []
+    for d, r in P.items():
+        if only is not None and d not in only: continue
+        label = re.sub(r"[^a-z0-9]", "", d.split(".")[0])
+        if d in sent or d in bl or d in desk or label in previews or any(len(pv) >= 6 and label.startswith(pv) for pv in previews): continue
+        if (r.get("email") or "").lower() in bl: continue
+        if args.niche and args.niche.lower() not in (r.get("niche") or "").lower(): continue
+        if args.city and args.city.lower() not in (r.get("city") or "").lower(): continue
+        rows.append(r)
+    log("pool %d -> eligible %d" % (len(P), len(rows)))
+    rows.sort(key=lambda r: -prelim(r, cache))
+    top = rows[: args.deep] if only is None else rows
+    todo = [r["domain"] for r in top if r["domain"] not in deep_cache or args.refresh]
+    log("deep-auditing %d sites (%d cached)" % (len(todo), len(top) - len(todo)))
+    def timed(d):
+        t = time.time(); r = deep_audit(d); dt = time.time() - t
+        if dt > 20: log("  slow audit %.0fs %s" % (dt, d))
+        return r
+    with ThreadPoolExecutor(16) as ex:
+        for i, (d, res) in enumerate(zip(todo, ex.map(timed, todo)), 1):
+            deep_cache[d] = res
+            if i % 25 == 0: log("  audited %d/%d" % (i, len(todo)))
+    jsave(DEEP, deep_cache)
+    def _status():
+        import leads as lm; return lm.campaign_status()
+    contacted = with_timeout(_status, 180, "Instantly contacted-status") or {}
+    if not contacted:   # Instantly API is 402 since 12-03: use the offline export + the Gmail sequencer instead (wb-2, 12-07)
+        try:
+            import sequence as SQ
+            em, dom = SQ.instantly_seen(); db = SQ.jload(SQ.DB, [])
+            em = em | {(x.get("to") or "").lower() for x in db}; dom = dom | {SQ._host(x.get("domain") or "") for x in db}
+            for r in rows:
+                e = (r.get("email") or "").strip().lower()
+                if e and (e in em or SQ._host(r["domain"]) in dom): contacted[e] = "offline"
+            log("contacted-status from offline Instantly export + sequencer: %d of %d eligible" % (len(contacted), len(rows)))
+        except Exception as ex: log("offline contacted-status failed: %s" % ex)
+    scored = []
+    for r in top:
+        dp = deep_cache.get(r["domain"], {})
+        s, parts = score(r, dp, None, contacted.get((r.get("email") or "").lower()))
+        scored.append((s, r, dp, parts))
+    scored.sort(key=lambda x: -x[0])
+    pick = [x for x in scored if x[0] > 0][: args.limit * (2 if args.owners else 1)]
+    owners = find_owners([x[1] for x in pick]) if args.owners and pick else {}
+    final = []
+    for s, r, dp, parts in pick:
+        o = owners.get(r["domain"])
+        if o:
+            r = {**r, "years": o.get("years") or r.get("years")}
+            s, parts = score(r, dp, o, contacted.get((r.get("email") or "").lower()))
+        final.append(dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o))
+    final.sort(key=lambda x: -x["score"]); final = final[: args.limit]
+    try:
+        if args.reviews: enrich_reviews(final)
+        for L in final: L["score"], L["parts"] = score(L, deep_cache.get(L["domain"], {}), L.get("owner"), contacted.get((L.get("email") or "").lower()))
+        final.sort(key=lambda x: -x["score"])
+    except Exception as e: log("review enrichment skipped (%s)" % str(e)[:60])
+    jsave(LEADS, final); build_desk(final)
+    for L in final:
+        o = L.get("owner") or {}
+        print("%3d  %-34s %-26s %s %s | %s" % (L["score"], L["domain"][:34], (L.get("niche") or "")[:26], (o.get("owner_first") or "-"), o.get("best_email") or L.get("email") or "", "; ".join(e for _, _, e in L["problems"])[:90]))
+    log("wrote %s (%d leads)" % (DESK, len(final)))
+    return final
+
+
+def main():
+    ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd")
+    for name in ("rank", "find"):
+        s = sub.add_parser(name)
+        if name == "find": s.add_argument("niche"); s.add_argument("city")
+        s.add_argument("--limit", type=int, default=30); s.add_argument("--deep", type=int, default=300)
+        s.add_argument("--niche", default="" if name == "rank" else None, dest="niche" if name == "rank" else "niche_filter")
+        s.add_argument("--city", default="" if name == "rank" else None, dest="city" if name == "rank" else "city_filter")
+        s.add_argument("--owners", action="store_true"); s.add_argument("--refresh", action="store_true")
+        s.add_argument("--reviews", action="store_true", help="open Google Maps place pages for review counts (slow, can be throttled)")
+    sub.add_parser("desk"); sub.add_parser("sent").add_argument("domain")
+    a = ap.parse_args()
+    if a.cmd == "desk":
+        build_desk(jload(LEADS, [])); subprocess.run(["open", "-a", "Google Chrome", DESK]); return
+    if a.cmd == "sent":
+        s = set(jload(SENT, [])); s.add(a.domain.lower()); jsave(SENT, sorted(s)); print("marked sent:", a.domain); return
+    if a.cmd == "find":
+        log("scraping Google Maps: %s %s" % (a.niche, a.city))
+        found = scrape_rich(a.niche, a.city)
+        extra = {r["domain"]: r for r in jload(EXTRA, [])}
+        for r in found: extra[r["domain"]] = {**extra.get(r["domain"], {}), **r}
+        jsave(EXTRA, list(extra.values()))
+        log("found %d businesses with websites (%d with review counts)" % (len(found), sum(1 for r in found if r.get("reviews"))))
+        a.niche, a.city = "", ""
+        rank(a, only={r["domain"] for r in found})
+        return
+    rank(a)  # no auto-open tab (runs from launchd)
+
+
+if __name__ == "__main__":
+    main()
