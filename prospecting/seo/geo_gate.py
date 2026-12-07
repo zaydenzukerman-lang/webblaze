@@ -104,7 +104,7 @@ ALIASES = {"lake worth": "lake worth beach", "port saint lucie": "port saint luc
 POSTAL_PARENT = {
     "coconut grove": {"miami"}, "coral terrace": {"miami"}, "country club": {"miami", "hialeah", "miami gardens"},
     "fontainebleau": {"miami"}, "kendall": {"miami"}, "tamiami": {"miami"}, "the hammocks": {"miami"},
-    "westchester": {"miami"}, "sweetwater": {"miami"}, "west miami": {"miami"}, "virginia gardens": {"miami"},
+    "westchester": {"miami"}, "sweetwater": {"miami"}, "virginia gardens": {"miami"},
     "el portal": {"miami"}, "biscayne park": {"miami", "north miami"}, "medley": {"miami", "hialeah"},
     "hialeah gardens": {"hialeah"}, "north bay village": {"miami", "miami beach"},
     "bal harbour": {"miami beach", "miami"}, "bay harbor islands": {"miami beach", "miami"}, "surfside": {"miami beach", "miami"},
@@ -115,15 +115,38 @@ POSTAL_PARENT = {
 }
 
 
+# Real towns whose businesses often use a "Miami" postal address (Hermes spot-check 2026-12-07: 3 false drops, e.g.
+# 9719 S Dixie Hwy, Miami 33156 is inside Pinecrest). A "Miami" address counts for these towns ONLY when the ZIP is
+# one of the town's ZIPs AND the pin is under 8 km. ZIPs shared with another town or unincorporated Miami-Dade need a
+# pin under 4 km. No ZIP in the address = treated as shared.
+MIAMI_ZIP_TOWNS = {
+    "pinecrest": {"33156", "33157"}, "palmetto bay": {"33157", "33158"}, "cutler bay": {"33157", "33189", "33190"},
+    "doral": {"33122", "33166", "33172", "33178"}, "west miami": {"33144", "33155"},
+    "miami gardens": {"33054", "33055", "33056", "33169"},
+}
+SHARED_ZIPS = {z for t, zs in MIAMI_ZIP_TOWNS.items() for z in zs
+               if sum(z in o for o in MIAMI_ZIP_TOWNS.values()) > 1} | {
+    "33156",            # Pinecrest + unincorporated Kendall / south Coral Gables
+    "33166", "33172",   # Doral + Medley / Miami Springs / Sweetwater / unincorporated
+    "33144", "33155",   # West Miami + City of Miami / Westchester
+    "33054", "33169",   # Miami Gardens + Opa-locka / North Miami Beach / unincorporated
+}
+SHARE_KM = 4.0
+
+
 def _town_key(town):
     t = _norm(town)
     return ALIASES.get(t, t)
 
 
-def town_match(addr_city, query_town, dist):
-    """-> (ok, how). how = 'same' | 'postal-parent' | 'mismatch'."""
+def town_match(addr_city, query_town, dist, zip5=None):
+    """-> (ok, how). how = 'same' | 'zip' | 'postal-parent' | 'mismatch'."""
     a, q = _town_key(addr_city), _town_key(query_town)
     if a == q: return True, "same"
+    if a == "miami" and q in MIAMI_ZIP_TOWNS:                            # decided by ZIP + pin; no postal-parent fallback
+        if dist is None or (zip5 and zip5 not in MIAMI_ZIP_TOWNS[q]): return False, "mismatch"
+        lim = SHARE_KM if (not zip5 or zip5 in SHARED_ZIPS) else NEAR_KM
+        return (True, "zip %s" % (zip5 or "missing")) if dist < lim else (False, "mismatch")
     if a in POSTAL_PARENT.get(q, ()) and dist is not None and dist < NEAR_KM: return True, "postal-parent"
     return False, "mismatch"
 
@@ -148,8 +171,8 @@ def decide(town, maps_url=None, pin=None, address=None, address_read=False):
     if dist is not None and dist >= DROP_KM:
         return done(False, "pin %.1f km from %s (16 km+)" % (dist, town))
     if city:
-        ok, how = town_match(city, town, dist)
-        if not ok: return done(False, "address says %s, not %s" % (city, town))
+        ok, how = town_match(city, town, dist, z)
+        if not ok: return done(False, "address says %s%s, not %s" % (city, " " + z if z else "", town))
         if dist is None: return done(True, "address in %s (%s; pin hidden)" % (city, how))
         return done(True, "address in %s (%s), pin %.1f km" % (city, how, dist))
     # no address city
