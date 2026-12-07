@@ -42,7 +42,7 @@ FILE_SRC = re.compile(r"""src=["'](file:///|[A-Za-z]:[\\/])[^"']*""", re.I)
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 GENERIC_TITLE = re.compile(r"^\s*(home|index|untitled|welcome|my site|new page|website|home page|default)\s*$|mysite|just another|index of|wix\.com|weebly", re.I)
 OLD_BUILDER = re.compile(r"FrontPage\.Editor|Microsoft FrontPage|homestead\.com|yola\.com|sitebuilder\.com|GoDaddy Website Builder|Adobe GoLive|Netscape Composer|Dreamweaver MX|<frameset", re.I)
-SPAM_HREF = re.compile(r"""href=["'](https?://[^"'/]*(?:oakley|jersey|pandora|viagra|cialis|casino|replica|rolex|louboutin|ugg|nfljerseys|cheapjerseys|payday|poker|betting|slot|essay|porn|xxx)[^"'/]*)""", re.I)
+SPAM_HREF = re.compile(r"""href=["'](https?://[^"'/]*(?:oakley|jersey|pandora|viagra|cialis|casino|replica|rolex|louboutin|(?<![a-z])ugg|nfljerseys|cheapjerseys|payday|poker|betting|slot|essay|porn|xxx)[^"'/]*)""", re.I)
 VIEWPORT = re.compile(r'<meta[^>]+name=["\']viewport', re.I)
 
 
@@ -144,15 +144,24 @@ def deep_audit(d):
     if not final.startswith("https://"):
         c = cert_info(d)
         if c.get("valid") is False:
-            ev = "certificate invalid (%s)" % c["reason"] + (", expired %s" % c["expired"] if c.get("expired") else "")
+            ev = "certificate invalid (%s)" % c["reason"]
+            try: past = c.get("expired") and ssl.cert_time_to_seconds(c["expired"]) < time.time()
+            except Exception: past = False
+            if past: ev += ", expired %s" % c["expired"]
             P.append(("cert", 8, ev))
         else:
             P.append(("insecure", 7, "no https; browsers show \"Not secure\""))
     if not VIEWPORT.search(html_): P.append(("mobile", 6, "no viewport meta tag; not built for phones"))
-    vis = re.sub(r"\s+", " ", html.unescape(STRIP.sub(" ", html_)))
+    body = html_
+    for tag in ("script", "style"):    # 12-07: unclosed block at the cut-off = code, not visible text (vigoglobal 'Lorem' in JSON)
+        lo = body.lower(); i = lo.rfind("<" + tag)
+        if i > lo.rfind("</" + tag): body = body[:i]
+    vis = re.sub(r"\s+", " ", html.unescape(STRIP.sub(" ", body)))
     m = PLACEHOLDER.search(vis)
     if m: P.append(("placeholder", 8, 'placeholder text visible on page: "%s"' % vis[max(0, m.start() - 15):m.end() + 20].strip()[:70]))
-    spam = sorted({urllib.parse.urlparse(u).netloc.removeprefix("www.") for u in SPAM_HREF.findall(html_)} - {d})
+    base = d.removeprefix("www.")    # 12-07: own subdomains are not spam (centralnewjersey.closetsbydesign.com hit 'jersey')
+    spam = sorted(h for h in {urllib.parse.urlparse(u).netloc.removeprefix("www.").lower() for u in SPAM_HREF.findall(html_)}
+                  if h != base and not h.endswith("." + base))
     if spam: P.append(("hacked", 12, "hidden spam links to %s" % ", ".join(spam[:3])))
     m = FILE_SRC.search(html_)
     if m: P.append(("localfile", 7, "image loads from the owner's own computer: %s" % m.group(0)[5:70]))
@@ -172,14 +181,14 @@ def deep_audit(d):
     # broken images: sample up to 6 absolute/relative img srcs with HEAD
     srcs = re.findall(r"""<img[^>]+src=["']([^"']+)""", html_, re.I)[:12]
     bad, t_img = [], time.time()
-    for s in [s for s in srcs if not s.startswith(("data:", "file:"))][:6]:
+    for s in [s for s in srcs if not s.startswith(("data:", "file:")) and not any(t in s for t in ("${", "{{", "<%", "+"))][:6]:
         if time.time() - t_img > 15: break                      # image checks get 15s total per site
         u = urllib.parse.urljoin(final or "https://" + d, s)
         try:
             rq = urllib.request.Request(u, method="HEAD", headers={"User-Agent": "Mozilla/5.0"})
             urllib.request.urlopen(rq, timeout=5, context=ssl._create_unverified_context())
         except urllib.error.HTTPError as e:
-            if e.code in (403, 404, 410): bad.append((u.split("/")[-1][:40], e.code))
+            if e.code in (404, 410): bad.append((u.split("/")[-1][:40], e.code))
         except Exception: pass
     if bad: P.append(("brokenimg", 4, "%d broken image%s (e.g. %s -> %d)" % (len(bad), "s" if len(bad) > 1 else "", bad[0][0], bad[0][1])))
     res["modern"] = not P and final.startswith("https://") and bool(VIEWPORT.search(html_)) and (res.get("year") in (None, YEAR, YEAR - 1))
