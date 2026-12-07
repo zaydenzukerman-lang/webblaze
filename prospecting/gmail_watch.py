@@ -86,34 +86,37 @@ def main():
         typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
         m = re.search(rb"<[^>]+>", d[0][1]);
         if m: our_mids.add(m.group(0).decode().lower())
-    M.select("INBOX", readonly=True)
-    typ, data = M.search(None, "(SINCE %s)" % since)
     flagged = []
-    for i in (data[0].split() if data and data[0] else []):
-        typ, d = M.fetch(i, "(BODY.PEEK[])")
-        msg = email.message_from_bytes(d[0][1])
-        mid = (msg.get("Message-ID") or "").strip().lower()
-        if not mid or mid in seen: continue
-        seen.add(mid)
-        if seed: continue
-        frm = parseaddr(msg.get("From") or "")[1].lower()
-        subj = hdr(msg.get("Subject"))
-        if not frm or frm.endswith(OUR_DOMAINS): continue
-        known = frm in emails or frm.split("@")[-1] in domains
-        calendar = subj.lower().startswith(("accepted:", "invitation:", "updated invitation", "new event:"))
-        # 2026-11-30: Chris Coles' first booking arrived as a Google Calendar "Accepted:" FROM his own address.
-        # From a known lead, a calendar email IS the booking signal -> flag it, never skip it.
-        if calendar and known:
-            flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:400], "BOOKING (calendar email from a known lead)"))
-            continue
-        if any(a in frm for a in AUTO_SENDERS): continue
-        if any(subj.lower().startswith(a) or a in subj.lower() for a in AUTO_SUBJECTS): continue
-        refs = " ".join([msg.get("In-Reply-To") or "", msg.get("References") or ""]).lower()
-        is_reply = any(r in our_mids for r in re.findall(r"<[^>]+>", refs))
-        in_status = frm in emails or frm.split("@")[-1] in domains
-        if not (is_reply or in_status): continue
-        why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("reply to our email", is_reply)) if ok)
-        flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:2000], why))
+    # 2026-12-07: also scan Spam (Dascor's reply landed there and was never seen). Same rules, same seen-set.
+    for box in ("INBOX", '"[Gmail]/Spam"'):
+      M.select(box, readonly=True)
+      typ, data = M.search(None, "(SINCE %s)" % since)
+      spam = "Spam" in box
+      for i in (data[0].split() if data and data[0] else []):
+          typ, d = M.fetch(i, "(BODY.PEEK[])")
+          msg = email.message_from_bytes(d[0][1])
+          mid = (msg.get("Message-ID") or "").strip().lower()
+          if not mid or mid in seen: continue
+          seen.add(mid)
+          if seed: continue
+          frm = parseaddr(msg.get("From") or "")[1].lower()
+          subj = hdr(msg.get("Subject"))
+          if not frm or frm.endswith(OUR_DOMAINS): continue
+          known = frm in emails or frm.split("@")[-1] in domains
+          calendar = subj.lower().startswith(("accepted:", "invitation:", "updated invitation", "new event:"))
+          # 2026-11-30: Chris Coles' first booking arrived as a Google Calendar "Accepted:" FROM his own address.
+          # From a known lead, a calendar email IS the booking signal -> flag it, never skip it.
+          if calendar and known:
+              flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:400], "BOOKING (calendar email from a known lead)" + (" + FOUND IN SPAM" if spam else "")))
+              continue
+          if any(a in frm for a in AUTO_SENDERS): continue
+          if any(subj.lower().startswith(a) or a in subj.lower() for a in AUTO_SUBJECTS): continue
+          refs = " ".join([msg.get("In-Reply-To") or "", msg.get("References") or ""]).lower()
+          is_reply = any(r in our_mids for r in re.findall(r"<[^>]+>", refs))
+          in_status = frm in emails or frm.split("@")[-1] in domains
+          if not (is_reply or in_status): continue
+          why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("reply to our email", is_reply), ("FOUND IN SPAM", spam)) if ok)
+          flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:2000], why))
     M.logout()
     for frm, subj, date, text, why in flagged:
         (print if dry else log)("FLAG %s | %s | %s | %s" % (frm, subj, date, why))
