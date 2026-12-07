@@ -25,7 +25,7 @@ LF_LEADS = os.path.join(HERE, "leadfinder", "leads.json"); LF_SENT = os.path.joi
 USER = "zayden@webblaze.io"; NAME = "Zayden Zukerman"
 PW = open(os.path.expanduser("~/.maya-gmail-pass")).read().strip()
 CAL = "https://calendly.com/zayden-webblaze/30min"
-SEO_SHARE = 4             # of the daily new emails, this many go to the SEO track (good site, not top 3 on Maps)
+SEO_SHARE = 4             # 12-07: restored after Instantly dedupe (instantly_hit/hold_instantly_dupes); sim showed 0 overlap
 DAILY_CAP = 10            # raise to 20 once a business mailing address is in the footer (CAN-SPAM)
 STEP_DAYS = {1: 3, 2: 7}  # follow-ups: days after step 0
 P = 'style="margin:0 0 14px"'
@@ -217,12 +217,66 @@ def draft(L, step):
 # ---------- queue / approve ----------
 FREEMAIL = {"gmail.com","yahoo.com","hotmail.com","outlook.com","aol.com","icloud.com","bellsouth.net","msn.com","live.com","comcast.net","att.net"}
 
+# 2026-12-07 (head task 1207-020856): the SEO track re-emailed leads the Instantly campaigns had already contacted
+# (Instantly API is 402 since 12-03, so there is no live check). Offline dedupe against the final Instantly data:
+# any email/domain in seo/instantly_loaded.json, or any lead with a last-contact date in the 11-30 export.
+INSTANTLY_LOADED = os.path.join(HERE, "seo", "instantly_loaded.json")
+INSTANTLY_CSV = os.path.join(HERE, "backups", "instantly_final_20261130", "leads.csv")
+_FREE_ALL = FREEMAIL | {"ymail.com","me.com","mac.com","verizon.net","cox.net","earthlink.net","sbcglobal.net","protonmail.com","proton.me",
+                        "rocketmail.com","mail.com","gmx.com","zoho.com","hotmail.es","yahoo.es","aim.com","optonline.net","juno.com"}
+_INSTANTLY = None
+def _host(u):
+    u = re.sub(r"^https?://", "", (u or "").strip().lower()).split("/")[0].split("?")[0]
+    return u[4:] if u.startswith("www.") else u
+def instantly_seen():
+    """(emails, domains) Instantly already contacted. Raises if the data files are missing: never send blind."""
+    global _INSTANTLY
+    if _INSTANTLY is None:
+        import csv; csv.field_size_limit(10**9)
+        em, dom = set(), set()
+        def add(e, *ds):
+            e = (e or "").strip().lower()
+            if "@" in e: em.add(e); ds = ds + (e.split("@")[-1],)
+            for d in map(_host, ds):
+                if d and "." in d and d not in _FREE_ALL: dom.add(d)
+        for e in json.load(open(INSTANTLY_LOADED)): add(e)
+        with open(INSTANTLY_CSV, encoding="utf-8", errors="ignore") as f:
+            for r in csv.DictReader(f):
+                if (r.get("timestamp_last_contact") or "").strip(): add(r.get("email"), r.get("company_domain"), r.get("website"))
+        if len(em) < 1000: raise RuntimeError("Instantly dedupe data looks empty (%d emails)" % len(em))
+        _INSTANTLY = (em, dom)
+    return _INSTANTLY
+def instantly_hit(domain, *emails):
+    """Reason string if Instantly already contacted this business (domain or any of its emails), else ''."""
+    em, dom = instantly_seen()
+    for e in (p for v in emails for p in re.split(r"[\s,;]+", (v or "").strip())):   # fields can hold "a@x, b@x"
+        e = e.strip().lower()
+        if e and e in em: return "email %s in Instantly" % e
+        d = e.split("@")[-1] if "@" in e else ""
+        if d and d not in _FREE_ALL and d in dom: return "email domain %s in Instantly" % d
+    d = _host(domain)
+    return ("domain %s in Instantly" % d) if d in dom else ""
+def hold_instantly_dupes(db):
+    """Last check before sending: a new email (any track) or an SEO follow-up to an Instantly-contacted lead -> 'held'."""
+    n = 0
+    for x in db:
+        if not (x["status"] == "approved" or (x["status"] == "sent" and x.get("kind") == "seo")): continue
+        why = instantly_hit(x["domain"], x.get("to"), x.get("fallback"))
+        if why:
+            x["status"] = "held"; x["notes"] = ((x.get("notes") or "") + " | INSTANTLY DUPE %s: %s" % (now()[:10], why)).strip(" |"); n += 1
+            log("INSTANTLY DUPE held %s (%s)" % (x["domain"], why))
+    return n
+
 
 def pick_to(o, L):
     """Recipient for a personal email from zayden@webblaze.io. Guessed addresses (first@domain) bounced ~20%
     (Oct 21-28: 10 bounces) and bounces hurt webblaze.io itself, so: an owner email FOUND on their site wins,
     otherwise the business inbox listed on their site. Never send to an unverified guess. Returns (to, fallback)."""
-    best, biz, basis = o.get("best_email") or "", L.get("email") or "", o.get("email_basis", "")
+    def one(v):   # 12-07: a few SEO leads carry "a@x.com, b@x.com" -> ONE address (the owner's if it is named), never a list
+        xs = [e for e in re.split(r"[\s,;]+", (v or "").strip()) if "@" in e]
+        first = (o.get("owner_first") or "").lower()
+        return next((e for e in xs if first and first in e.split("@")[0].lower()), xs[0] if xs else "")
+    best, biz, basis = one(o.get("best_email")), one(L.get("email")), o.get("email_basis", "")
     def ours(e):   # address must belong to THIS business (federatedtitletrust.com once came with amy@pandoraevents.com)
         d = e.split("@")[-1].lower(); lab = re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0].lower()); dl = re.sub(r"[^a-z0-9]", "", d.split(".")[0])
         return d in FREEMAIL or dl[:5] == lab[:5]
@@ -242,6 +296,7 @@ def queue(limit):
         o = L.get("owner") or {}
         to, fb = pick_to(o, L)
         if not to: continue
+        if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         # Business name: the Google Maps listing name first (what the owner calls it), registry name second.
         # Never a name scraped off the site (pgtcpa.com came back as "Intuit Inc." from a QuickBooks badge).
         label = re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0])
@@ -260,6 +315,7 @@ def queue(limit):
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
         o = L.get("owner") or {}; to, fb = pick_to(o, L)
         if not to: continue
+        if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         import seo_instantly
         if not seo_instantly.ok_lead(L, to): continue          # same quality bar as the Instantly SEO campaign (#4-#20, real local business)
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
@@ -442,10 +498,12 @@ def send_one(x, step, smtp, to=None):
 
 def send(dry):
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
+    if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: free their slots before the top-up
     waiting = sum(1 for x in db if x["status"] == "approved")
     waiting_seo = sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo")
     if (waiting < DAILY_CAP or waiting_seo < SEO_SHARE) and not dry:   # top up so the machine never runs dry, SEO always gets its share
         queue(max(0, DAILY_CAP - waiting)); db = jload(DB, [])
+    if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: last check right before building today's list
     today = time.strftime("%Y-%m-%d"); sent_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today)
     due = []
     for x in db:
