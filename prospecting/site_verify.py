@@ -183,11 +183,18 @@ def _goto(pg, d):
     return None, last
 
 
+def chrome_ua(browser):
+    """Desktop Chrome UA with the browser's own major version (no 'HeadlessChrome', no version mismatch)."""
+    v = (getattr(browser, "version", "") or "131").split(".")[0]
+    return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s.0.0.0 Safari/537.36" % v
+
+
 def browser_read(browser, d, want_phone=False, want_images=False, want_contact=False, want_placeholder=False):
     """One look at the site in headless Chromium. -> dict(loaded, status, blocked, text, html, title, final, broken[], phone_viewport)."""
     out = dict(domain=d, loaded=False)
-    ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1366, "height": 900},
-                              user_agent="Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+    # 12-08 (cb3e): the UA must name the REAL Chromium version. Chromium 159 claiming 'Chrome/131' got hung up on by
+    # coolhomerepair/smcairconditioning (ERR_HTTP2_PROTOCOL_ERROR / 502), which 'confirmed' a false 'site down'.
+    ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1366, "height": 900}, user_agent=chrome_ua(browser))
     try:
         pg = ctx.new_page(); bad_net = []
         pg.on("response", lambda r: bad_net.append(r.url) if r.request.resource_type == "image" and r.status in (404, 410) else None)
@@ -323,6 +330,8 @@ def recheck_problems(lead, br, timer=None):
             pk = parked(br)
             if pk: ev = "site did not load (homepage is a hosting placeholder: %s)" % pk
             elif br.get("loaded") and not blocked: why = "site loads in a real browser"
+            elif br.get("loaded") and ((br.get("status") or 200) < 500 or CHALLENGE.search((br.get("text") or "") + (br.get("title") or ""))):
+                why = "server answered (HTTP %s%s), so the site is up" % (br.get("status"), ", bot check" if CHALLENGE.search((br.get("text") or "") + (br.get("title") or "")) else "")   # 12-08 cb3e
         elif not br.get("loaded"):
             why = None if k in ("cert", "insecure", "hacked", "localfile", "oldbuilder") else "site did not load in the browser, can't confirm"
         elif k == "slow":

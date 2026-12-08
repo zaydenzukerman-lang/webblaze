@@ -158,13 +158,14 @@ def fetch_html(d, fetch=None):
         for u in ("https://" + d, "http://" + d):
             try: return fetch(u)
             except Exception: continue
-    for u in ("https://" + d, "http://" + d):
-        try:
-            r = subprocess.run(["curl", "-sL", "-m", "20", "--max-filesize", "3000000", "-A",
-                                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36", u],
-                               capture_output=True, timeout=25)
-            if r.returncode == 0 and len(r.stdout) > 500: return r.stdout.decode("utf-8", "ignore")
-        except Exception: continue
+    # 12-08 (cb3e): these hosts also drop curl when it claims to be Chrome; a Safari UA and curl's own UA both get the page
+    for ua in ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", None):
+        for u in ("https://" + d, "http://" + d):
+            try:
+                r = subprocess.run(["curl", "-sL", "--compressed", "-m", "20", "--max-filesize", "3000000"] + (["-A", ua] if ua else []) + [u],
+                                   capture_output=True, timeout=25)
+                if r.returncode == 0 and len(r.stdout) > 500: return r.stdout.decode("utf-8", "ignore")
+            except Exception: continue
     return ""
 
 

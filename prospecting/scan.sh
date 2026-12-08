@@ -17,6 +17,10 @@ scanone(){
   html=""; for u in "https://$d" "https://www.$d"; do
     html=$(curl -s -A "$UA" -L --max-time 15 "$u" 2>/dev/null); [ -n "$html" ] && break; done
   [ -z "$html" ] && html=$(curl -s -A "$UA" -L --max-time 15 "http://$d" 2>/dev/null)
+  # 12-08 (cb3e): some hosts hang up on a fake-Chrome UA from curl; retry as Safari and as plain curl before calling it dead
+  [ -z "$html" ] && html=$(curl -s -A "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15" -L --max-time 15 "https://$d" 2>/dev/null)
+  [ -z "$html" ] && html=$(curl -s -L --max-time 15 "https://$d" 2>/dev/null)
+  [ -z "$html" ] && html=$(curl -s -L --max-time 15 "http://$d" 2>/dev/null)
   if [ -z "$html" ]; then printf "SCORE --  %-32s DEAD/again\n" "$d"; echo "0,$d,dead,,,,,,\"did not load\"" >> "$OUT"; return; fi
   # https support? (000 on both = no https)
   h1=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "https://$d" 2>/dev/null)

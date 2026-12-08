@@ -202,11 +202,20 @@ def deep_audit(d):
     html_, secs, final = None, None, ""
     for u in ("https://" + d, "http://" + d):
         try: html_, secs, final = fetch_bounded(u); break
-        except urllib.error.HTTPError as e: res["http_error"] = e.code; return res
+        except urllib.error.HTTPError as e: res["http_error"] = e.code; break
         except Exception: continue
     if html_ is None:
-        res["problems"].append(("down", 10, "site did not load on https or http")); return res
-    res.update(secs=round(secs, 1), final=final)
+        # 12-08 (head 1208-121537-cb3e): one failed urllib fetch is NOT proof. coolhomerepair/smcairconditioning hang up on
+        # urllib's fake-Chrome UA but load for every real visitor. Retry: browser UA + headers, curl, a real browser.
+        fb = site_audit.load_with_fallbacks(d)
+        res["load_tries"] = [list(t) for t in fb["tries"]]
+        if fb.get("html") is not None:
+            html_, secs, final = fb["html"], fb["secs"], fb["final"]; res["fetched_via"] = fb["via"]; res.pop("http_error", None)
+        elif fb.get("down") and "http_error" not in res:     # curl AND a real browser both failed to connect (2 independent failures)
+            res["problems"].append(("down", 10, "site did not load on https or http (python, curl and a real browser all failed)")); return res
+        else:
+            res["load_unconfirmed"] = True; return res        # server answered (error / bot check / cert) or unproven: no claim
+    res.update(secs=round(secs, 1) if secs is not None else None, final=final)
     P = res["problems"]
     if not final.startswith("https://"):
         c = cert_info(d)
