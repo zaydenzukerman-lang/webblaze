@@ -91,4 +91,31 @@ check("gbp: Texas listing = drop", verdict_g2(dict(found=True, name="X", address
 check("gbp: no listing = hold", verdict_g2(dict(found=False))["verdict"], "hold")
 check("gbp: why names the listing", verdict_g2(dict(found=True, name="Roofing Masters", address="", phone="(561) 589-6386"))["why"].startswith("Google listing 'Roofing Masters'"), True)
 
+# ---- 6. missing values never crash (head 1208-141837-de06: moversofmiami.com 'NoneType'.strip) ----
+# moversofmiami: browser gets 403 (blocked), https re-read fails on the host's cert, http = cPanel default page.
+real_pr = sv.plain_read
+try:
+    sv.plain_read = lambda d: None      # plain re-read failed on both https and http
+    check("title: blocked + plain read failed (was a crash)", recheck([["title", 3, "no <title>"]], dict(blocked=True, title="403 Forbidden", html="")), ([], ["title"]))
+    check("brokenimg: blocked + plain read failed", recheck([["brokenimg", 4, "1"]], dict(blocked=True)), ([], ["brokenimg"]))
+    sv.plain_read = lambda d: '<html><head><META HTTP-EQUIV="refresh" CONTENT="0;URL=/cgi-sys/defaultwebpage.cgi"></head></html>'
+    check("title: blocked + plain page has no <title>", recheck([["title", 3, "no <title>"]], dict(blocked=True, title="403 Forbidden")), (["title"], []))
+    check("verdict: blocked + plain = cPanel default page -> call, not an email",
+          verdict(dict(problems=[["title", 3, "no <title>"]], phone="(305) 555-0123"), dict(status=403, blocked=True, title="403 Forbidden", text="403 Forbidden")), "call")
+finally:
+    sv.plain_read = real_pr
+check("title: browser title None", recheck([["title", 3, "no <title>"]], dict(title=None)), (["title"], []))
+check("title: blocked + plain_html given, <title></title>", recheck([["title", 3, "no <title>"]], dict(blocked=True, plain_html="<title></title>")), (["title"], []))
+check("location: all None", sv.location(None, None, None)["zone"], "unknown")
+check("gbp_location: None listing", sv.gbp_location(None)["zone"], "unknown")
+check("gbp_location: None fields", sv.gbp_location(dict(found=True, name=None, address=None, phone=None))["zone"], "unknown")
+check("parked: None html/final", sv.parked(dict(loaded=True, final=None, html=None)), "")
+check("err1: empty exception message", sv._err1(Exception()), "Exception")
+class _V(sv.Verifier):
+    def browser(self): return None
+real_v = sv.verify; sv.verify = lambda lead, br: (_ for _ in ()).throw(ValueError())
+try: check("Verifier: empty-message crash -> hold", _V(cache_path="/nonexistent/x.json", save=False).check(dict(domain="x.com", problems=[]))["verdict"], "hold")
+finally: sv.verify = real_v
+check("verdict: lead with None name/city/phone", verdict(dict(problems=[["outdated", 6, "2018"]], name=None, city=None, phone=None), dict(text="(954) 581-8800 \u00a9 2018", title=None)), "pass")
+
 print("FAIL:\n  " + "\n  ".join(bad) if bad else "OK: %d location cases + slow/claim/verdict checks" % len(LOC)); sys.exit(1 if bad else 0)

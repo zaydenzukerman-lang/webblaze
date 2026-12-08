@@ -179,7 +179,7 @@ def _goto(pg, d):
                 try: pg.wait_for_load_state(st, timeout=ms)
                 except Exception: pass
             pg.wait_for_timeout(2500); return resp, None
-        except Exception as e: last = str(e).splitlines()[0][:160]
+        except Exception as e: last = _err1(e, 160)
     return None, last
 
 
@@ -200,7 +200,7 @@ def browser_read(browser, d, want_phone=False, want_images=False, want_contact=F
         pg.on("response", lambda r: bad_net.append(r.url) if r.request.resource_type == "image" and r.status in (404, 410) else None)
         resp, err = _goto(pg, d)
         if resp is None and err: out["error"] = err; return out
-        out.update(loaded=True, status=resp.status if resp else None, final=pg.url, title=pg.title()[:150])
+        out.update(loaded=True, status=resp.status if resp else None, final=pg.url, title=(pg.title() or "")[:150])
         try: pg.evaluate(SCROLL_JS)
         except Exception: pass
         out["text"] = pg.evaluate("document.body ? document.body.innerText : ''") or ""
@@ -281,18 +281,19 @@ def gbp_lookup(browser, d, name="", city=""):
                     pg.goto(hit["href"], wait_until="domcontentloaded", timeout=45000); pg.wait_for_timeout(3500); r = pg.evaluate(PLACE_JS)
                     if not any(_same_site(w, d) for w in r["web"]): continue
                 return dict(found=True, name=r["name"], address=r["address"], phone=r["phone"], url=pg.url.split("/data=")[0][:200], query=q)
-            except Exception as e: last = str(e).splitlines()[0][:120]
+            except Exception as e: last = _err1(e)
         return dict(found=False)
     finally: ctx.close()
 
 
 def gbp_location(g):
     """Zone from a listing found by gbp_lookup: same reader as the site (address ZIP/'City, FL' + phone area code)."""
+    g = g or {}
     if not g.get("found"): return dict(zone="unknown", why="no area code, ZIP or town on the site, and no Google listing links to it", evidence={})
-    loc = location(g.get("address", ""), "", g.get("phone", ""))
-    loc["via"] = "Google listing"; loc["gbp"] = {k: g.get(k, "") for k in ("name", "address", "phone", "url")}
-    loc["why"] = "Google listing '%s': %s" % (g.get("name", ""), loc["why"]) if loc["zone"] != "unknown" else \
-                 "no place on the site, and the Google listing '%s' shows no address or phone" % g.get("name", "")
+    loc = location(g.get("address") or "", "", g.get("phone") or "")
+    loc["via"] = "Google listing"; loc["gbp"] = {k: g.get(k) or "" for k in ("name", "address", "phone", "url")}
+    loc["why"] = "Google listing '%s': %s" % (g.get("name") or "", loc["why"]) if loc["zone"] != "unknown" else \
+                 "no place on the site, and the Google listing '%s' shows no address or phone" % (g.get("name") or "")
     return loc
 
 
@@ -301,11 +302,28 @@ def _lf():
     return leadfinder
 
 
+def _err1(e, n=120):
+    """First line of an exception's text; never IndexError on an empty message (de06)."""
+    return ((str(e).strip().splitlines() or [type(e).__name__])[0])[:n]
+
+
+def plain_read(d):
+    """Head 12-08 (1208-141837-de06): the page over plain HTTP when the browser hit a bot check / 403. https first, then http:
+    moversofmiami.com has the HOST's cert (hostname mismatch) on https and its real answer only on http. -> html str, or None
+    if neither answered (None = unknown: never treat it as an empty page)."""
+    lf = _lf()
+    for u in ("https://" + d, "http://" + d):
+        try: return lf.fetch_bounded(u)[0] or ""
+        except Exception: continue
+    return None
+
+
 def parked(br):
-    """sequence.PARKED_RE (cPanel default / parked / suspended / for sale) on the browser's page, '' if a real site."""
+    """sequence.PARKED_RE (cPanel default / parked / suspended / for sale) on the browser's page (or the plain-HTTP re-read
+    of a blocked page), '' if a real site."""
     if not br.get("loaded"): return ""
     sys.path.insert(0, HERE); import sequence
-    m = sequence.PARKED_RE.search("<!-- final-url: %s -->\n" % br.get("final", "") + (br.get("html") or "")[:20000])
+    m = sequence.PARKED_RE.search("<!-- final-url: %s -->\n" % (br.get("final") or "") + (br.get("html") or "")[:20000] + (br.get("plain_html") or "")[:20000])
     return m.group(0)[:40] if m else ""
 
 
@@ -316,13 +334,14 @@ def recheck_problems(lead, br, timer=None):
     d = lead["domain"]; url = (br.get("final") if br.get("loaded") else None) or lead.get("website") or "https://" + d
     text, html_ = br.get("text") or "", br.get("html") or ""
     blocked = br.get("blocked")
-    raw_title = None
+    raw_title = None     # None = the page could not be read at all (stays None if the plain re-read fails too)
     if blocked:          # bot check (lamelec.com: headless gets 403, people get the page): re-read what plain HTTP sees
-        try:
-            html_, _, _ = lf.fetch_bounded("https://" + d)
+        html_, text = "", ""
+        h = br["plain_html"] if "plain_html" in br else plain_read(d)
+        if h is not None:
+            br["plain_html"] = html_ = h      # parked() reads it too (moversofmiami: http = cPanel default page)
             text = re.sub(r"\s+", " ", lf.html.unescape(lf.STRIP.sub(" ", html_)))
-            t = lf.TITLE_RE.search(html_); raw_title = re.sub(r"\s+", " ", lf.html.unescape(t.group(1))).strip() if t else ""
-        except Exception: html_, text = "", ""
+            t = lf.TITLE_RE.search(html_); raw_title = re.sub(r"\s+", " ", lf.html.unescape(t.group(1) or "")).strip() if t else ""
     for p in lead.get("problems") or []:
         k, pts, ev = p[0], p[1], p[2]
         why = None
@@ -356,12 +375,16 @@ def recheck_problems(lead, br, timer=None):
                 if not lf.PLACEHOLDER.search(text): why = "placeholder text not on the page any more"
             elif "placeholder" in br:
                 hits = br["placeholder"]
-                if hits: ev = 'placeholder text visible on page: "%s"%s' % (hits[0]["text"][:40], "" if hits[0]["how"] == "visible" else " (%s)" % hits[0]["how"])
+                if hits: ev = 'placeholder text visible on page: "%s"%s' % ((hits[0].get("text") or "")[:40], "" if hits[0].get("how") == "visible" else " (%s)" % hits[0].get("how"))
                 else: why = "placeholder text not visible in a real browser (hidden section or page code only)"
             elif not lf.PLACEHOLDER.search(text): why = "placeholder text not visible in a real browser"
         elif k == "title":
-            t = (raw_title if blocked else br.get("title") or "").strip()
-            if t and not lf.GENERIC_TITLE.search(t): why = 'browser shows title "%s"' % t[:50]
+            # de06: was `(raw_title if blocked else br.get("title") or "").strip()` -> None.strip() when blocked and the
+            # plain re-read failed (moversofmiami.com). Unread page = unknown = no claim (a negative claim needs a positive read).
+            if blocked and raw_title is None: why = "bot check in the browser and the plain re-read failed, can't confirm the title"
+            else:
+                t = ((raw_title if blocked else br.get("title")) or "").strip()
+                if t and not lf.GENERIC_TITLE.search(t): why = 'browser shows title "%s"' % t[:50]
         elif k == "mobile":
             if blocked: pass   # deep_audit already read desktop + iPhone HTML over plain HTTP; the browser can't see past the bot check
             elif br.get("phone_viewport") is True: why = "iPhone page has a viewport tag (added by script)"
@@ -373,7 +396,7 @@ def recheck_problems(lead, br, timer=None):
 
 def verify(lead, browser, timer=None, gbp="default"):
     """Full check of one SITE lead. verdict: pass (send), call (site down: call list), hold (keep out of sends), drop."""
-    d = lead["domain"].lower().removeprefix("www.")
+    d = (lead.get("domain") or "").strip().lower().removeprefix("www.")
     if gbp == "default": gbp = gbp_lookup if browser is not None else None     # tests pass browser=None: no Maps
     kinds = {p[0] for p in lead.get("problems") or []}
     br = browser_read(browser, d, want_phone="mobile" in kinds, want_images="brokenimg" in kinds, want_placeholder="placeholder" in kinds)
@@ -383,20 +406,20 @@ def verify(lead, browser, timer=None, gbp="default"):
         except socket.gaierror: gone = True
         if gone: lead = dict(lead, problems=[["down", 10, "site did not load (the domain no longer exists)"]]); kinds = {"down"}
     if not br.get("loaded") and "down" not in kinds:   # loaded for the audit, not now: prove nothing, re-check next run (not cached)
-        return dict(domain=d, checked=time.strftime("%F %T"), verdict="hold", why="retry: site did not load in the browser just now (%s)" % br.get("error", "")[:80],
+        return dict(domain=d, checked=time.strftime("%F %T"), verdict="hold", why="retry: site did not load in the browser just now (%s)" % (br.get("error") or "")[:80],
                     loaded=False, problems=lead.get("problems") or [], dropped_problems=[], location={}, nocache=True)
-    loc = location(br.get("text", ""), br.get("html", ""), lead.get("phone", ""))
+    loc = location(br.get("text") or "", br.get("html") or "", lead.get("phone") or "")
     if loc["zone"] == "unknown" and br.get("loaded") and not br.get("blocked"):
         br2 = browser_read(browser, d, want_contact=True)
         if br2.get("loaded"):
-            loc = location(br2.get("text", ""), br2.get("html", ""), lead.get("phone", "")); loc["pages"] = br2.get("contact_pages", [])
+            loc = location(br2.get("text") or "", br2.get("html") or "", lead.get("phone") or ""); loc["pages"] = br2.get("contact_pages", [])
     if br.get("blocked") and loc["zone"] in ("unknown", "sfl_soft"):     # bot check: read the plain-HTTP page instead
-        try:
-            h, _, _ = _lf().fetch_bounded("https://" + d)
-            loc = location(re.sub(r"\s+", " ", _lf().html.unescape(_lf().STRIP.sub(" ", h))), h, lead.get("phone", "")); loc["via"] = "plain HTTP (browser bot check)"
-        except Exception: pass
+        h = br["plain_html"] if "plain_html" in br else plain_read(d)
+        if h is not None:
+            br["plain_html"] = h
+            loc = location(re.sub(r"\s+", " ", _lf().html.unescape(_lf().STRIP.sub(" ", h))), h, lead.get("phone") or ""); loc["via"] = "plain HTTP (browser bot check)"
     if loc["zone"] == "unknown" and gbp is not None:     # e8be: nothing on the site -> the business's own Google listing decides
-        try: loc = gbp_location(gbp(browser, d, lead.get("name", ""), lead.get("city", "")))
+        try: loc = gbp_location(gbp(browser, d, lead.get("name") or "", lead.get("city") or ""))
         except Exception as e: loc = dict(loc, why=loc["why"] + " (Google listing check failed: %s)" % str(e)[:80])
     kept, dropped = recheck_problems(lead, br, timer=timer)
     res = dict(domain=d, checked=time.strftime("%F %T"), loaded=br.get("loaded", False), blocked=br.get("blocked", False),
@@ -455,7 +478,7 @@ class Verifier:
         if c: return c
         try: res = verify(lead, self.browser())
         except Exception as e:      # a crashed check proves nothing: hold, never pass
-            res = dict(domain=lead["domain"], checked=time.strftime("%F %T"), verdict="hold", why="check failed: %s" % str(e).splitlines()[0][:120],
+            res = dict(domain=lead["domain"], checked=time.strftime("%F %T"), verdict="hold", why="check failed: %s" % _err1(e),
                        problems=lead.get("problems") or [], dropped_problems=[], location={})
         res["claims"] = sorted(p[0] for p in lead.get("problems") or [])
         if not res["why"].startswith("check failed") and not res.get("nocache"):
