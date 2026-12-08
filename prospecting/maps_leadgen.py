@@ -137,6 +137,18 @@ def scrape_safe(q, dog, idx):
         kill_children()   # make sure the dead browser's leftovers are gone before relaunching
     return [], True
 
+REQUEUE = os.path.join(HERE, ".maps_requeue")   # one 'niche|city' per line; run once on start, then resume
+
+def pop_requeue():
+    """Take the next re-queued (niche, city) and remove it from the file BEFORE it runs (at most once: a query that
+    hangs again is skipped by the watchdog, not retried forever)."""
+    try: lines = [x.strip() for x in io.open(REQUEUE, encoding="utf-8") if x.strip() and "|" in x]
+    except Exception: return None
+    if not lines: return None
+    io.open(REQUEUE, "w", encoding="utf-8").write("".join(x + "\n" for x in lines[1:]))
+    n, c = [x.strip() for x in lines[0].split("|", 1)]
+    return n, c
+
 def load_seen():
     return set(x.strip() for x in io.open(SEENF, encoding="utf-8")) if os.path.exists(SEENF) else set()
 
@@ -170,6 +182,44 @@ def harvest_email(domain):
         return e
     return ""
 
+def save_results(niche, city, q, doms, dog, resume, seen):
+    """Dedupe Maps domains, harvest emails (under the watchdog), append new leads to the master CSV."""
+    fresh = []
+    for d in doms:
+        if d in seen: continue
+        if is_chain(d) or is_foreign(d) or is_brand_name(d): continue
+        seen.add(d)
+        with io.open(SEENF, "a", encoding="utf-8") as f: f.write(d + "\n")
+        fresh.append(d)
+    # harvest emails concurrently (hard limit: a trickling site can't freeze the engine)
+    rows = []
+    if fresh:
+        dog.arm(HARVEST_MAX, "email harvest for '%s' (%d sites)" % (q, len(fresh)), resume)
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            emails = list(ex.map(harvest_email, fresh))
+        dog.disarm()
+        for d, e in zip(fresh, emails):
+            if not e: continue
+            rows.append({"name": d, "website": "https://"+d, "domain": d, "email": e,
+                         "phone": "", "city": city, "niche": niche, "source": "gmaps"})
+    if rows:
+        with io.open(MASTER, "a", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            for r in rows: w.writerow([r[k] for k in FIELDS])
+    total = sum(1 for _ in io.open(MASTER, encoding="utf-8")) - 1
+    log("%s | %s | scraped %d, +%d leads | maps total: %d" %
+        (niche, city, len(doms), len(rows), total))
+
+def handle(niche, city, dog, resume, seen):
+    """One standalone search (used for re-queued ones). A watchdog hit resumes the main loop at `resume`."""
+    w = guard_wait()
+    if w > 0:
+        log("  weekday guard: Maps re-pull window, sleeping %ds until 10:00" % w); time.sleep(w)
+    q = "%s %s" % (niche, city)
+    doms, died = scrape_safe(q, dog, resume - 1)
+    if died: return
+    save_results(niche, city, q, doms, dog, resume, seen)
+
 def ensure():
     if not os.path.exists(MASTER):
         with io.open(MASTER, "w", encoding="utf-8", newline="") as f: csv.writer(f).writerow(FIELDS)
@@ -186,6 +236,11 @@ def main():
         start = int(io.open(PROG).read().strip()) % len(tasks)
     except Exception:
         start = 0
+    rq = pop_requeue()
+    while rq:   # re-queued searches first (e.g. one the watchdog skipped); same pipeline, resume point unchanged
+        log("  requeue: running '%s %s'" % rq)
+        handle(rq[0], rq[1], dog, start, seen)
+        rq = pop_requeue()
     passn = 0
     while True:
         passn += 1
@@ -218,31 +273,7 @@ def main():
                 continue
             else:
                 zero_streak = 0
-            fresh = []
-            for d in doms:
-                if d in seen: continue
-                if is_chain(d) or is_foreign(d) or is_brand_name(d): continue
-                seen.add(d)
-                with io.open(SEENF, "a", encoding="utf-8") as f: f.write(d + "\n")
-                fresh.append(d)
-            # harvest emails concurrently (hard limit: a trickling site can't freeze the engine)
-            rows = []
-            if fresh:
-                dog.arm(HARVEST_MAX, "email harvest for '%s' (%d sites)" % (q, len(fresh)), idx + 1)
-                with ThreadPoolExecutor(max_workers=8) as ex:
-                    emails = list(ex.map(harvest_email, fresh))
-                dog.disarm()
-                for d, e in zip(fresh, emails):
-                    if not e: continue
-                    rows.append({"name": d, "website": "https://"+d, "domain": d, "email": e,
-                                 "phone": "", "city": city, "niche": niche, "source": "gmaps"})
-            if rows:
-                with io.open(MASTER, "a", encoding="utf-8", newline="") as f:
-                    w = csv.writer(f)
-                    for r in rows: w.writerow([r[k] for k in FIELDS])
-            total = sum(1 for _ in io.open(MASTER, encoding="utf-8")) - 1
-            log("%s | %s | scraped %d, +%d leads | maps total: %d" %
-                (niche, city, len(doms), len(rows), total))
+            save_results(niche, city, q, doms, dog, idx + 1, seen)
             time.sleep(1.0)
         start = 0  # completed a full pass; next pass re-covers everything (dedup via seen)
         try: io.open(PROG, "w").write("0")
