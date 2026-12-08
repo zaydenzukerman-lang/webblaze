@@ -29,6 +29,8 @@ NICHES = [
  "jewelry store","pet grooming","catering service","towing service","pressure washing",
  "handyman service","window installation","irrigation contractor","paving contractor",
  "cleaning service","moving company","auto glass","marble and granite","awning company","screen enclosure",
+ # head 1208-125136-595b: niches that already got replies (CPA/tax, health insurance). Appended, never inserted: see prog_save.
+ "cpa firm","accounting firm","health insurance agency",
 ]
 def _load_cities():
     f = os.path.join(HERE, "miami-cities.txt")
@@ -38,6 +40,19 @@ def _load_cities():
     except Exception:
         return ["Miami FL","Hialeah FL","Fort Lauderdale FL","Boca Raton FL"]
 CITIES = _load_cities()  # all ~84 Miami-area cities => keeps discovering NEW businesses
+TASKS = [(n, c) for n in NICHES for c in CITIES]
+
+def prog_save(i):
+    """Resume point = the (niche, city) pair, not just a list index, so adding niches/cities can't shift the resume (595b)."""
+    i %= len(TASKS)
+    io.open(PROG, "w").write("%d\t%s\t%s" % ((i,) + TASKS[i]))
+
+def prog_load():
+    try: parts = io.open(PROG).read().strip().split("\t")
+    except Exception: return 0
+    if len(parts) == 3 and (parts[1], parts[2]) in TASKS: return TASKS.index((parts[1], parts[2]))
+    try: return int(parts[0]) % len(TASKS)
+    except Exception: return 0
 
 # emails we never want (builders/agencies/tracking) beyond bad_email's list
 EMAIL_JUNK = ("sentry","wixpress.com","example.com","@2x","godaddy","cloudflare","w3.org",
@@ -111,7 +126,7 @@ class Watchdog(threading.Thread):
             if dl and time.time() > dl:
                 try:
                     log("  !! WATCHDOG: '%s' blew its hard limit; killing browser children, exiting 3 for a launchd restart" % what)
-                    if resume is not None: io.open(PROG, "w").write(str(resume))   # skip the stuck search on restart
+                    if resume is not None: prog_save(resume)   # skip the stuck search on restart
                 except Exception: pass
                 kill_children()
                 os._exit(3)
@@ -233,11 +248,8 @@ def main():
     dead_streak = 0   # consecutive searches whose browser died even after a relaunch
     dog = Watchdog(); dog.start()
     # progress persistence: resume at the (niche,city) we left off after a reboot/hang
-    tasks = [(n, c) for n in NICHES for c in CITIES]
-    try:
-        start = int(io.open(PROG).read().strip()) % len(tasks)
-    except Exception:
-        start = 0
+    tasks = TASKS
+    start = prog_load()
     rq = pop_requeue()
     while rq:   # re-queued searches first (e.g. one the watchdog skipped); same pipeline, resume point unchanged
         log("  requeue: running '%s %s'" % rq)
@@ -248,7 +260,7 @@ def main():
         passn += 1
         for idx in range(start, len(tasks)):
             niche, city = tasks[idx]
-            try: io.open(PROG, "w").write(str(idx))
+            try: prog_save(idx)
             except Exception: pass
             w = guard_wait()
             if w > 0:
@@ -259,7 +271,7 @@ def main():
                 dead_streak += 1
                 if dead_streak >= DEAD_EXIT:
                     log("  !! browser died on %d searches in a row; exiting 4 so launchd starts a clean process" % dead_streak)
-                    try: io.open(PROG, "w").write(str(idx + 1))
+                    try: prog_save(idx + 1)
                     except Exception: pass
                     kill_children(); sys.exit(4)
                 continue   # a crash is not an 'empty' result: don't feed the Google-block streak
@@ -278,7 +290,7 @@ def main():
             save_results(niche, city, q, doms, dog, idx + 1, seen)
             time.sleep(1.0)
         start = 0  # completed a full pass; next pass re-covers everything (dedup via seen)
-        try: io.open(PROG, "w").write("0")
+        try: prog_save(0)
         except Exception: pass
         log("=== full Maps pass %d done; sleeping 600s ===" % passn)
         time.sleep(600)

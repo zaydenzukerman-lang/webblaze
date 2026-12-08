@@ -531,6 +531,8 @@ def queue(limit):
     db = jload(DB, []); have = {x["domain"] for x in db}
     used_to = {(x.get(k) or "").strip().lower() for x in db for k in ("to", "fallback")} - {""}   # 12-08 Hermes wb-3: one cold pitch per INBOX (sister sites share info@)
     sent_lf = set(jload(LF_SENT, [])); added = []
+    owner_key = lambda f, l: " ".join((f or "").lower().split() + (l or "").lower().split()) if (f or "").strip() and (l or "").strip() else ""
+    used_owner = {owner_key(x.get("owner_first"), x.get("owner_last")) for x in db} - {""}   # 595b: one cold pitch per OWNER (dentist with 2 sites)
     pv = jload(PREVIEWS, {})
     pool = sorted(jload(LF_LEADS, []), key=lambda L: (L["domain"] not in pv, -L["score"]))   # leads with a finished preview go first
     for L in pool:
@@ -570,11 +572,14 @@ def queue(limit):
         biz = next((c for c in cands if c and (re.sub(r"[^a-z0-9]", "", c.lower())[:5] in label or label[:5] in re.sub(r"[^a-z0-9]", "", c.lower()) or c == L.get("name"))), L.get("name") or L["domain"])
         if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
         if fb and fb.strip().lower() in used_to: fb = ""
+        ok_ = owner_key(o.get("owner_first"), o.get("owner_last"))
+        if ok_ and ok_ in used_owner: log("SAME OWNER skip %s (%s already pitched)" % (L["domain"], ok_)); continue
         rec = dict(domain=L["domain"], business=biz[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""),
                    niche=L.get("niche", ""), city=L.get("city", ""), phone=L.get("phone", ""), problems=L.get("problems", []), score=L["score"],
                    status="approved", steps=[], created=now(), notes="", slug=pv.get(L["domain"], ""))   # Zayden 10-14: send without an approval step
         db.append(rec); added.append(rec); used_to |= {to.strip().lower(), (fb or "").strip().lower()} - {""}
+        if ok_: used_owner.add(ok_)
         if len(added) >= limit: break
     # SEO track: good websites that aren't in Google Maps' top 3 (seo/leads.json from seofinder.py)
     seo_room = max(0, SEO_SHARE - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))

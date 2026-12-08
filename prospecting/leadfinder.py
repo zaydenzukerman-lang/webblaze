@@ -39,6 +39,9 @@ TIERS = [  # money signal by trade. (points, keywords)
     (4, ("hvac", "air conditioning", "plumb", "electric", "roof", "pool", "solar", "general contractor", "kitchen", "cabinet", "flooring", "fence", "glass", "garage door", "pest", "mover", "moving", "auto body", "auto repair", "collision", "detailing", "towing", "tree service", "paving", "concrete", "impact window", "remodel")),
     (2, ("landscap", "lawn", "cleaning", "handyman", "painting", "restaurant", "catering", "bakery", "salon", "barber", "gym", "tutor", "photograph", "printing", "upholster", "locksmith", "machine shop", "welding", "boat", "sign")),
 ]
+# Head 1208-125136-595b: niches that already got replies/positives (LEAD-STATUS, sequencer, BEST-NICHES) get audited first.
+WORKED = ("pool", "roof", "insurance", "tax", "cpa", "accountant", "accounting", "bookkeep", "dentist", "dental", "chiropract",
+          "moving", "mover", "pest", "auto repair", "auto body", "hvac", "air conditioning")
 # Only matched against VISIBLE text (tags/scripts/attributes stripped), so contact-form fields like "Your Name" don't count.
 PLACEHOLDER = re.compile(r"lorem ipsum|yourdomain\.com|yourname@|copyright[^.]{0,40}by your name|home \| mysite|just another wordpress site|(?:web\s*)?site is (?:currently )?under construction|site is being built|this is a sample (?:page|text)|replace this (?:text|with your)|insert your text here", re.I)
 STRIP = re.compile(r"<(script|style|noscript|svg|template)[^>]*>.*?</\1>|<!--.*?-->|<[^>]+>", re.I | re.S)
@@ -303,6 +306,7 @@ def prelim(r, cache):
         elif y and y <= YEAR - 2: s += 3
         if (a.get("secs") or 0) >= 4: s += 3
     if r.get("reviews"): s += 6 if int(r["reviews"]) >= 50 else 3 if int(r["reviews"]) >= 20 else 0
+    if any(w in (r.get("niche") or "").lower() for w in WORKED): s += 3   # 595b: worked niches reach the deep audit first
     if any(c in r["domain"] for c in CHAINS): s -= 20
     return s
 
@@ -528,14 +532,14 @@ def touched(ch, domain, *emails):
     return (when or "?", replied) if (when or replied) else None
 
 
-def verify_site_leads(final, limit, pinned):
+def verify_site_leads(final, limit, pinned, save=True):
     """Head 12-08 (1208-104945-5647): a hand check failed 22 of 35 SITE leads (wrong state/region, 'slow' = one cold hit,
     'broken images' fine in a browser). Walk the ranked list best-first through site_verify (one headless Chromium,
     verdicts cached in leadfinder/site_verify.json, which sequence.queue() also reads) until `limit` leads pass.
     Keeps pass/call leads with only the claims that held up; hold/drop leads leave the list."""
     import site_verify
     kept, out = [], {}
-    with site_verify.Verifier() as v:
+    with site_verify.Verifier(save=save) as v:   # save=False: dry run --verify reads the cache but writes no verdicts
         for L in final:
             if len(kept) >= limit and L["domain"] not in pinned: continue
             if L.get("replied"): kept.append(L); continue     # warm lead: on the desk for Zayden's personal touch, never cold-emailed
@@ -596,6 +600,9 @@ def rank(args, only=None):
         if why: log("  dropped %s (%s): %s" % (r["domain"], r.get("niche") or "-", why)); continue
         keep.append(r)
     log("software-vendor guard: %d dropped -> %d left" % (len(top) - len(keep), len(keep))); top = keep
+    from sequence import law_hold   # head 1208-125136-595b: law leads stay on hold, so they never take a desk/--limit slot
+    keep = [r for r in top if not law_hold(dict(r, title=(deep_cache.get(r["domain"]) or {}).get("title", "")))]
+    log("law hold: %d dropped -> %d left" % (len(top) - len(keep), len(keep))); top = keep
     scored = []
     for r in top:
         dp = deep_cache.get(r["domain"], {})
@@ -617,7 +624,7 @@ def rank(args, only=None):
             s, parts = score(r, dp, o, False)
         final.append(dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o))
     final.sort(key=lambda x: -x["score"])
-    if not DRY: final = verify_site_leads(final, args.limit, pinned)   # head 12-08 (1208-104945-5647)
+    if not DRY or getattr(args, "verify", False): final = verify_site_leads(final, args.limit, pinned, save=not DRY)   # head 12-08 (1208-104945-5647)
     final = final[: args.limit] + [L for L in final[args.limit:] if L["domain"] in pinned]   # pinned previews survive the --limit cut
     for L in final:
         if L["domain"] in pinned: L["preview_ok"] = True
@@ -648,6 +655,7 @@ def main():
         s.add_argument("--owners", action="store_true"); s.add_argument("--refresh", action="store_true")
         s.add_argument("--reviews", action="store_true", help="open Google Maps place pages for review counts (slow, can be throttled)")
         s.add_argument("--dry-run", action="store_true", help="rank and print, but write nothing (no leads.json, desk or cache saves)")
+        s.add_argument("--verify", action="store_true", help="with --dry-run: also browser-verify the picks (verdicts not saved)")
     sub.add_parser("desk"); sub.add_parser("sent").add_argument("domain")
     a = ap.parse_args()
     global DRY; DRY = bool(getattr(a, "dry_run", False))
