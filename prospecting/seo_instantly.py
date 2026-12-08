@@ -13,7 +13,7 @@ Rules:
 import json, os, re, sys, time, unicodedata, urllib.request
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.expanduser("~/webblaze/prospecting")); from suppression import is_suppressed
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, "seo")); import geo_gate
+sys.path.insert(0, os.path.join(HERE, "seo")); import geo_gate, niche_rules
 K = open(os.path.expanduser("~/.instantly-key")).read().strip()
 H = {"Authorization": "Bearer " + K, "User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
 MAIN = "5da84137-14a1-49ca-bd7e-b70c74132501"
@@ -134,6 +134,11 @@ def ok_lead(L, email):
     # isn't in (pin 16 km+ away, or the address is another city). Only leads that passed seo/geo_gate.py
     # (geo_ok=True on the record, or a True verdict in seo/geo_ok.json for old leads) may be loaded or queued.
     if not geo_gate.geo_ok(L): return False
+    # 2026-12-08 (Cornifer, head 1208-000411-8b61 from Hermes's niche check): 'mens health clinic' needs men's health
+    # in the homepage title/H1 (the query pulled urgent cares, family practices, general hormone clinics), and
+    # senior-living/ALF leads whose title or Maps name says placement/referral/advisor are referral agencies, not
+    # facilities. seo/niche_rules.py; homepage title/H1 cached in seo/niche_title_cache.json.
+    if niche_rules.check(L)[0] is False: return False
     return True
 
 

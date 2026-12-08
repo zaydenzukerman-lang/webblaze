@@ -1,0 +1,97 @@
+"""Title/H1 niche rules for niches where the Google category alone lets wrong businesses in.
+
+2026-12-08 (head 1208-000411-8b61, from Hermes's niche check seo-nichecheck-hermes-2026-12-08.json):
+  1. 'mens health clinic': the homepage <title> or an <h1> must show men's health
+     (men's health / men's clinic / TRT / testosterone / low-T / ED / erectile / male health). Else drop.
+     Google's category doesn't help: only 1 of 15 had a men's-health category, and the query pulled in
+     urgent cares, general clinics and a family practice that treats men AND women.
+  2. senior-living / ALF niches: drop when the title (or the Maps name) says placement / referral / advisor.
+     Referral agencies list themselves as 'Assisted living facility' and then the email's 'competitors' are
+     the facilities they refer people to.
+
+check(L) -> (ok, why). ok=None means the rule doesn't apply to this niche.
+An unreadable / empty homepage FAILS the men's-health rule (head: 'else drop'); for senior living it passes
+(the rule only drops on a positive placement/referral match).
+Homepage title/H1 are cached in seo/niche_title_cache.json (per domain), so the send-time gate only fetches once.
+"""
+import html as H, json, os, re, ssl, threading, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CACHE = os.path.join(HERE, "niche_title_cache.json")
+
+MENS_NICHE = r"^men'?s health"
+MENS_OK = (r"\bmen'?s (health|clinic|wellness|vitality|medical|center|hormone)|\bmale (health|clinic|wellness|vitality|hormone|performance)"
+           r"|\btrt\b|testosterone|\blow[- ]?t\b|\bed (treatment|clinic|therapy)|erectile|\bfor men\b")
+SENIOR_NICHE = r"assisted living|senior (living|care|home)|memory care|independent living|retirement (home|community)|nursing home|\balf\b"
+SENIOR_BAD = r"placement|referral|advisor"
+
+_cache = None
+_lock = threading.Lock()
+
+
+def _load():
+    global _cache
+    if _cache is None:
+        try:
+            _cache = json.load(open(CACHE))
+        except Exception:
+            _cache = {}
+    return _cache
+
+
+def _save():
+    with _lock:
+        tmp = "%s.%d.tmp" % (CACHE, threading.get_ident())
+        with open(tmp, "w") as f:
+            json.dump(_cache, f, indent=1)
+        os.replace(tmp, CACHE)
+
+
+def _clean(x):
+    return re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", " ", x))).strip()
+
+
+def fetch(domain, url=None, refresh=False):
+    """{'title': str, 'h1': [str], 'ok': bool, 'err': str} for the homepage (cached)."""
+    c = _load()
+    if domain in c and not refresh:
+        return c[domain]
+    r = {"title": "", "h1": [], "ok": False, "err": ""}
+    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    for u in ([url] if url else []) + ["https://" + domain, "https://www." + domain, "http://" + domain]:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"})
+            page = urllib.request.urlopen(req, timeout=20, context=ctx).read(800000).decode("utf-8", "ignore")
+            t = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
+            r = {"title": _clean(t.group(1))[:200] if t else "",
+                 "h1": [_clean(m.group(1))[:200] for m in re.finditer(r"<h1\b[^>]*>(.*?)</h1>", page, re.I | re.S)][:6],
+                 "ok": True, "err": ""}
+            break
+        except Exception as e:
+            r["err"] = str(e)[:120]
+    with _lock:
+        c[domain] = r
+    _save()
+    return r
+
+
+def check(L, refresh=False):
+    niche = (L.get("niche") or "").lower()
+    d = (L.get("domain") or "").lower()
+    if re.search(MENS_NICHE, niche):
+        p = fetch(d, L.get("website"), refresh)
+        if not p["ok"]:
+            return False, "mens health rule: homepage unreadable (%s)" % p["err"]
+        for kind, x in [("title", p["title"])] + [("h1", h) for h in p["h1"]]:
+            m = re.search(MENS_OK, x, re.I)
+            if m:
+                return True, "mens health rule: homepage %s '%s'" % (kind, x[:90])
+        return False, "mens health rule: title '%s' / h1 %s never show men's health" % (p["title"][:80], [h[:50] for h in p["h1"][:3]])
+    if re.search(SENIOR_NICHE, niche):
+        p = fetch(d, L.get("website"), refresh)
+        for kind, x in [("title", p["title"]), ("Maps name", L.get("maps_name") or L.get("name") or "")]:
+            m = re.search(SENIOR_BAD, x or "", re.I)
+            if m:
+                return False, "senior living rule: %s '%s' says '%s' (a placement/referral agency, not a facility)" % (kind, x[:90], m.group(0))
+        return True, "senior living rule: no placement/referral/advisor in title or name"
+    return None, ""
