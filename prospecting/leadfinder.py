@@ -84,7 +84,7 @@ def resolve(r, dp, o=None):
 
 def ensure_facts(top, deep_cache):
     """Old cache rows (and sites that drop Python's urllib) have no page facts yet: read the homepage once (curl fallback)."""
-    need = [r["domain"] for r in top if "facts" not in deep_cache.get(r["domain"], {})]
+    need = [r["domain"] for r in top if "vendor" not in (deep_cache.get(r["domain"], {}).get("facts") or {})]   # 7d3f: old facts lack vendor signals
     if not need: return
     log("reading title/meta/h1/address for %d sites (niche + city evidence)" % len(need))
     def go(d): return d, lead_facts.site_facts(lead_facts.fetch_html(d, lambda u: fetch_bounded(u)[0]) or lead_facts.fetch_html(d))
@@ -590,6 +590,12 @@ def rank(args, only=None):
     ensure_facts(top, deep_cache)
     if not DRY: jsave(DEEP, deep_cache)
     top = [resolve(r, deep_cache.get(r["domain"])) for r in top]
+    keep = []
+    for r in top:   # head 1208-123509-7d3f: software/SaaS vendors (betterpt.com = healthcare software labeled 'chiropractor') never reach the desk
+        why = lead_facts.software_vendor((deep_cache.get(r["domain"]) or {}).get("facts"))
+        if why: log("  dropped %s (%s): %s" % (r["domain"], r.get("niche") or "-", why)); continue
+        keep.append(r)
+    log("software-vendor guard: %d dropped -> %d left" % (len(top) - len(keep), len(keep))); top = keep
     scored = []
     for r in top:
         dp = deep_cache.get(r["domain"], {})

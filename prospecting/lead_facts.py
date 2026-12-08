@@ -147,8 +147,30 @@ def site_facts(html_):
     cs = [c for c in (city_name(m.group(1)) for m in ADDR.finditer(vis)) if c]
     cs += [c for c in (city_name(x) for x in LOCALITY.findall(h)) if c]
     hits = {k: len(rx.findall(vis[:60000])) for k, _, rx in FAM_RE}
+    vend = {k: len(rx.findall(vis[:60000])) for k, rx in VENDOR_TEXT.items()}
     return {"title": title[:160], "meta": meta[:300], "og": og[:80], "h1": h1, "cities": cs[:12],
-            "text_hits": {k: v for k, v in hits.items() if v}, "ok": bool(h)}
+            "text_hits": {k: v for k, v in hits.items() if v}, "vendor": {k: v for k, v in vend.items() if v}, "ok": bool(h)}
+
+
+# 12-08 (head 1208-123509-7d3f): software/SaaS vendors land in Maps searches for the niches they sell to (betterpt.com =
+# BetterHealthcare patient-intake software, labeled 'chiropractor'). A vendor's page NAMES a product in its title/meta/og/h1
+# AND pushes a demo or free trial. A real clinic or contractor does neither, so both are required before a lead is dropped.
+VENDOR_ID = re.compile(r"\bsoftware\b|\bsaas\b|\bplatform\b|\bcrm\b|\behr\b|\bemr\b|practice management|patient (?:engagement|intake|acquisition)"
+                       r"|digital patient experience|healthcare organizations|for (?:clinics|practices|providers|agencies|contractors|businesses)\b"
+                       r"|all-in-one (?:app|solution)|\bapp for\b", re.I)
+VENDOR_TEXT = {"demo": re.compile(r"\b(?:request|book|schedule|get|watch|see) (?:a |the |your )?(?:free |live )?demo\b", re.I),
+               "trial": re.compile(r"free trial|start (?:for )?free\b|try (?:it )?(?:for )?free\b", re.I),
+               "platform": re.compile(r"\bplatform\b", re.I), "software": re.compile(r"\bsoftware\b", re.I)}
+
+
+def software_vendor(facts):
+    """Reason string if the site is a software/SaaS vendor, else ''. Needs a product word in the page identity AND a demo/trial CTA."""
+    if not facts or not facts.get("ok"): return ""
+    ident = " | ".join([facts.get("title", ""), facts.get("meta", ""), facts.get("og", "")] + list(facts.get("h1") or []))
+    m = VENDOR_ID.search(ident); v = facts.get("vendor") or {}
+    if m and (v.get("demo") or v.get("trial")):
+        return "software vendor: %r in title/meta/h1 + %d demo / %d free-trial buttons" % (m.group(0), v.get("demo", 0), v.get("trial", 0))
+    return ""
 
 
 def fetch_html(d, fetch=None):
