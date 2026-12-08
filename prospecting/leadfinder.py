@@ -483,6 +483,26 @@ def touched(ch, domain, *emails):
     return (when or "?", replied) if (when or replied) else None
 
 
+def verify_site_leads(final, limit, pinned):
+    """Head 12-08 (1208-104945-5647): a hand check failed 22 of 35 SITE leads (wrong state/region, 'slow' = one cold hit,
+    'broken images' fine in a browser). Walk the ranked list best-first through site_verify (one headless Chromium,
+    verdicts cached in leadfinder/site_verify.json, which sequence.queue() also reads) until `limit` leads pass.
+    Keeps pass/call leads with only the claims that held up; hold/drop leads leave the list."""
+    import site_verify
+    kept, out = [], {}
+    with site_verify.Verifier() as v:
+        for L in final:
+            if len(kept) >= limit and L["domain"] not in pinned: continue
+            if L.get("replied"): kept.append(L); continue     # warm lead: on the desk for Zayden's personal touch, never cold-emailed
+            r = v.check(L)
+            if r["verdict"] in ("pass", "call"): kept.append(dict(L, problems=r["problems"], verify=r["verdict"]))
+            else:
+                out[r["verdict"]] = out.get(r["verdict"], 0) + 1
+                log("  site_verify %s %s: %s" % (r["verdict"], L["domain"], r["why"][:110]))
+    log("site_verify: %d checked -> %d kept, %s" % (len(kept) + sum(out.values()), len(kept), ", ".join("%s %d" % kv for kv in sorted(out.items())) or "none out"))
+    return kept
+
+
 # ---------- main flows ----------
 def rank(args, only=None):
     P = pool(); sent, desk, previews, bl = exclusions(); pinned = approved_previews()
@@ -543,6 +563,7 @@ def rank(args, only=None):
             s, parts = score(r, dp, o, False)
         final.append(dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o))
     final.sort(key=lambda x: -x["score"])
+    if not DRY: final = verify_site_leads(final, args.limit, pinned)   # head 12-08 (1208-104945-5647)
     final = final[: args.limit] + [L for L in final[args.limit:] if L["domain"] in pinned]   # pinned previews survive the --limit cut
     for L in final:
         if L["domain"] in pinned: L["preview_ok"] = True

@@ -42,6 +42,7 @@ def law_hold(L):
 STEP_DAYS = {1: 3, 2: 7}  # follow-ups: days after step 0
 P = 'style="margin:0 0 14px"'
 from email_v2 import SIG  # headshot signature
+import site_verify  # head 12-08 (1208-104945-5647): site-track verdict cache (leadfinder/site_verify.json)
 
 
 def jload(p, d):
@@ -538,6 +539,12 @@ def queue(limit):
         if law_hold(L): continue   # head 12-07: law leads held (same as the SEO attorney drop); 12-08 b5c0: niche OR domain/title
         sys.path.insert(0, os.path.join(HERE, "seo")); import chain_rules
         if chain_rules.check(L)[0] is False: continue   # head 12-08 (1208-001343-a87e): chains/franchises never get a cold email (both tracks)
+        # head 12-08 (1208-104945-5647): every site lead needs a site_verify verdict (South FL from its own site, slow re-timed 3x,
+        # claims re-read in a real browser). No verdict = not sent (leadfinder.rank writes them); hold/drop = never sent.
+        sv = site_verify.verdict_for(L["domain"])
+        if not sv: log("NOT VERIFIED skip %s (run site_verify)" % L["domain"]); continue
+        if sv.get("verdict") not in ("pass", "call"): log("VERIFY %s skip %s (%s)" % (sv.get("verdict"), L["domain"], sv.get("why", "")[:90])); continue
+        if sv.get("claims") == sorted(p[0] for p in L.get("problems") or []): L = dict(L, problems=sv.get("problems") or [])   # cite only claims that held up
         o = L.get("owner") or {}
         to, fb = pick_to(o, L)
         if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through

@@ -1,0 +1,81 @@
+"""Tests for site_verify (head 1208-104945-5647): location from the site, 3x slow re-test, browser re-read of claims.
+Offline: no network, no browser (browser results are faked). Cases are real 12-08 hand-check pages.
+Run: python3 seo/test_site_verify.py"""
+import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import site_verify as sv
+
+bad = []
+def check(name, got, want):
+    if got != want: bad.append("%s: got %r, want %r" % (name, got, want))
+
+# ---- 1. location: (page text, listing phone, expected zone, expected verdict) ----
+LOC = [
+    ("emuna: (305) 792-1313 AVENTURA, FL 33180", "", "sfl", "pass"),
+    ("Coral Springs, FL 33065 | Call us today", "", "sfl", "pass"),                                     # ZIP only (mvaservicesllc)
+    ("Hours Mon-Fri | Contact", "(954) 437-5414", "sfl", "pass"),                                       # Maps listing phone only
+    ("Stuart, FL 34997 | 561-571-8397 | serving the Treasure Coast and Palm Beaches", "", "sfl", "pass"),  # completebackyard
+    ("Palm City, FL 34990 (772) 781-0900 Winter Garden, FL 34787 (407) 698-5002 roofing in Palm Beach County", "", "near_serves_sfl", "pass"),  # walshroofing
+    ("Sebastian, Florida 32958 (772) 589-0819 service all of Brevard and Indian River counties", "", "near", "hold"),
+    ("Serving all of Southwest Florida 239-284-9166", "", "near", "hold"),                              # kingsofmarble
+    ("Clearwater pavers (727) 688-8614", "", "fl", "hold"),                                             # westfloridapavers
+    ("Panama City (850) 669-7707", "", "fl", "hold"),
+    ("Bickert's HVAC is headquartered in Bath, Pennsylvania, Lehigh Valley", "", "out", "drop"),
+    ("moving company in Houston, TX (281) 607-6820", "", "out", "drop"),
+    ("Palm Desert, CA 92260 (760) 808-5885", "", "out", "drop"),
+    ("Reading's best wildlife control 484-555-0100 x 610-374-2211", "", "out", "drop"),
+    ("Florida's Trusted Pressure Washing experts. GET A FREE QUOTE", "", "unknown", "hold"),            # scrubforce homepage alone
+    ("Design-build in Boca Raton and Delray Beach", "", "sfl_soft", "pass"),
+    # false-positive guards: law-firm 'P.A.', doctor 'MD', toll-free and 555 numbers, a 305 number vs one out-of-state slip
+    ("Jacquelyn L. Wooden, PA | Smith, MD | Call Us, OR email | 1-800-555-1234 | (305) 555-0199 | Miami, FL 33130", "", "sfl", "pass"),
+    ("(305) 213-1965 North Miami Beach FL 33160 | we also did a job in Austin, TX", "", "sfl", "pass"),
+    ("Office: (305) 222-8999 | Orlando branch (407) 698-5002 | Tampa (813) 841-3048", "", "mixed", "hold"),
+]
+for text, ph, zone, verdict in LOC:
+    r = sv.location(text, "", ph)
+    check("location zone [%s]" % text[:40], r["zone"], zone); check("location verdict [%s]" % text[:40], sv.LOC_VERDICT[r["zone"]], verdict)
+check("tel: link", sv.location("Call now", '<a href="tel:+1-786-290-7219">Call</a>')["zone"], "sfl")
+check("schema region", sv.location("", '{"addressRegion": "Texas", "postalCode": "77001"}')["zone"], "out")
+check("zip zones", [sv.zip_zone(z) for z in ("33139", "33440", "34990", "32958", "32801", "77001")], ["sfl", "fl", "near", "near", "fl", None])
+
+# ---- 2. slow: median of 3 ----
+seq = iter([6.1, 0.9, 0.8]); check("cold first hit", sv.slow_retest("x", gap=0, timer=lambda u: next(seq))["slow"], False)   # beepbeep5star
+seq = iter([5.0, 7.0, 6.2]); check("really slow", sv.slow_retest("x", gap=0, timer=lambda u: next(seq))["slow"], True)       # mvaservices
+def boom(u): raise TimeoutError()
+check("timeouts count as slow", sv.slow_retest("x", gap=0, timer=boom)["slow"], True)
+
+# ---- 3. claims re-read in a (faked) browser ----
+def recheck(problems, br, timer=None):
+    kept, dropped = sv.recheck_problems(dict(domain="x.com", problems=problems), dict(dict(loaded=True, status=200, final="https://x.com/", blocked=False), **br), timer=timer)
+    return [p[0] for p in kept], [p[0] for p in dropped]
+check("brokenimg: 0 in browser", recheck([["brokenimg", 4, "1 broken image"]], dict(broken=[])), ([], ["brokenimg"]))            # kalmaspas
+check("brokenimg: real", recheck([["brokenimg", 4, "1 broken image"]], dict(broken=["https://x.com/logo.png"])), (["brokenimg"], []))
+check("brokenimg: bot check", recheck([["brokenimg", 4, "1"]], dict(blocked=True, html="")), ([], ["brokenimg"]))
+check("outdated: shows 2026", recheck([["outdated", 6, "2019"]], dict(text="© 2013 - %d Brickell" % sv.YEAR)), ([], ["outdated"]))
+check("outdated: shows 2018", recheck([["outdated", 6, "2018"]], dict(text="Copyright © 2018 Hunte")), (["outdated"], []))
+check("outdated: no year visible", recheck([["outdated", 3, "2024"]], dict(text="Reviews December 6, 2024")), ([], ["outdated"]))
+check("placeholder: hidden section", recheck([["placeholder", 8, "Lorem"]], dict(placeholder=[])), ([], ["placeholder"]))       # hoffendenlaw
+check("placeholder: hover box", recheck([["placeholder", 8, "Lorem"]], dict(placeholder=[{"text": "Lorem Ipsum", "how": "in a slider/tab/hover box"}])), (["placeholder"], []))
+check("title: real title now", recheck([["title", 3, "no <title>"]], dict(title="A First Choice Healthcare Systems")), ([], ["title"]))
+check("title: still generic", recheck([["title", 4, "Just another WordPress site"]], dict(title="Camila Martin Law – Just another WordPress site")), (["title"], []))
+check("mobile: viewport added by script", recheck([["mobile", 6, "no viewport"]], dict(phone_viewport=True)), ([], ["mobile"]))
+check("mobile: still none", recheck([["mobile", 6, "no viewport"]], dict(phone_viewport=False)), (["mobile"], []))
+check("down: loads now", recheck([["down", 10, "did not load"]], dict(html="<html>Light Chiropractic</html>")), ([], ["down"]))   # lightchiropracticcare
+check("down: parked page", recheck([["down", 10, "did not load"]], dict(html='<a href="/cgi-sys/defaultwebpage.cgi">')), (["down"], []))
+check("slow: cold hit", recheck([["slow", 3, "6 s"]], {}, timer=lambda u: 0.8), ([], ["slow"]))
+check("cert kept as-is", recheck([["cert", 8, "expired"]], {}), (["cert"], []))
+
+# ---- 4. verdicts (browser faked) ----
+def fake_read(page):
+    return lambda browser, d, **k: dict(dict(domain=d, loaded=True, status=200, final="https://%s/" % d, blocked=False, title="T", html="", broken=[], placeholder=[]), **page)
+def verdict(lead, page):
+    real = sv.browser_read; sv.browser_read = fake_read(page)
+    try: return sv.verify(dict(lead, domain="x.com"), browser=None)["verdict"]
+    finally: sv.browser_read = real
+check("verdict pass", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="(954) 581-8800 © 2018")), "pass")
+check("verdict hold (Tampa)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="(813) 841-3048 © 2018")), "hold")
+check("verdict drop (out of state)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="Houston, TX 77001 © 2018")), "drop")
+check("verdict drop (not reproduced)", verdict(dict(problems=[["brokenimg", 4, "1"]]), dict(text="(305) 534-5555")), "drop")
+check("verdict call (down)", verdict(dict(problems=[["down", 10, "x"]], phone="(954) 288-3729"), dict(loaded=False, error="ERR_NAME_NOT_RESOLVED")), "call")
+check("verdict retry (no load, not down)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(loaded=False, error="Timeout")), "hold")
+
+print("FAIL:\n  " + "\n  ".join(bad) if bad else "OK: %d location cases + slow/claim/verdict checks" % len(LOC)); sys.exit(1 if bad else 0)
