@@ -184,6 +184,18 @@ def draft_seo(L, step, first, hi, biz, real=True):
     t = f"{hi}\n\nI'll stop emailing after this one. If you ever want more people finding {biz} on Google Maps, you can grab a time with me anytime: {CAL}\n\nThanks,\nZayden"
     return None, b, t
 
+# head 12-08 (1208-142222-bf26): site step 0 (no preview) = 150 sends, 0 replies. Variant B = shorter, one ask: reply "yes"
+# (no call booking, no Maps/language extras). 50/50 by domain hash; the step-0 record stores v="A"/"B" so replies can be
+# counted per variant (report: python3 sequence.py --ab). OFF until Zayden OKs the B copy (cold copy = his call).
+AB_SITE0 = False
+def ab_variant(L):
+    """'A' or 'B' for a site lead's no-preview first email. Already sent -> whatever it got. Not sent -> hash split if AB_SITE0."""
+    st = L.get("steps") or []
+    if st: return st[0].get("v") or "A"
+    if not AB_SITE0 or L.get("kind") == "seo" or preview_url(L): return "A"
+    import hashlib
+    return "B" if int(hashlib.md5(L["domain"].lower().encode()).hexdigest(), 16) % 2 else "A"
+
 def draft(L, step):
     first = greet_first(L); hi = "Hi %s," % first if first else "Hi,"
     real = biz_name(L); biz = real or "your business"     # never a bare domain / cut-off name (head 12-07)
@@ -202,6 +214,21 @@ def draft(L, step):
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
         text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own text and photos. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+    elif step == 0 and ab_variant(L) == "B":
+        subject = ("%s, %s" % (first, subj[0].lower() + subj[1:])) if first else subj      # same subject as A: the test is the body
+        who = html.escape(biz) if real else "you"
+        body = f"""<p {P}>{hi}</p>
+<p {P}>{html.escape(line)}</p>
+<p {P}>I'm Zayden, a teenager in South Florida who builds websites for local businesses. I'd like to build {who} a new version of the site with your own photos and wording, and send you a short video of it before you decide anything. You don't pay anything until it's live and you like it.</p>
+<p {P}>Want me to make it? Just reply "yes".</p>
+<p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
+        text = f"{hi}\n\n{line}\n\nI'm Zayden, a teenager in South Florida who builds websites for local businesses. I'd like to build {biz if real else 'you'} a new version of the site with your own photos and wording, and send you a short video of it before you decide anything. You don't pay anything until it's live and you like it.\n\nWant me to make it? Just reply \"yes\".\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+    elif step == 1 and ab_variant(L) == "B":
+        subject = None  # same thread; B never offered a call, so the bump repeats B's one ask
+        body = f"""<p {P}>{hi}</p>
+<p {P}>Bumping this in case it got buried. I'm still happy to build {html.escape(biz) if real else "you"} a new version of the site and send you the video. Nothing to pay until it's live. Just reply "yes".</p>
+<p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
+        text = f"{hi}\n\nBumping this in case it got buried. I'm still happy to build {biz if real else 'you'} a new version of the site and send you the video. Nothing to pay until it's live. Just reply \"yes\".\n\nThanks,\nZayden"
     elif step == 0:
         subject = ("%s, %s" % (first, subj[0].lower() + subj[1:])) if first else subj
         body = f"""<p {P}>{hi}</p>
@@ -869,7 +896,9 @@ def send_one(x, step, smtp, to=None):
         s0 = x["steps"][0]; msg["Subject"] = "Re: " + s0["subject"]; msg["In-Reply-To"] = s0["message_id"]; msg["References"] = s0["message_id"]
     msg.set_content(text); msg.add_alternative('<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#222">%s</div>' % body, subtype="html")
     smtp.send_message(msg)
-    return dict(n=step, sent_at=now(), message_id=msg["Message-ID"], subject=msg["Subject"], to=msg["To"])
+    rec = dict(n=step, sent_at=now(), message_id=msg["Message-ID"], subject=msg["Subject"], to=msg["To"])
+    if step == 0 and x.get("kind") != "seo" and not preview_url(x): rec["v"] = ab_variant(x)    # bf26 A/B tag
+    return rec
 
 
 def send(dry):
@@ -944,6 +973,12 @@ def status():
     c = Counter(x["status"] for x in db); print(dict(c), "| total", len(db))
     for x in db:
         if x["status"] in ("replied", "booked"): print("  ", x["status"].upper(), x["business"], x["to"], "|", x["notes"])
+    ab = {}      # bf26: site step-0 A/B (only leads whose first email carries a v tag)
+    for x in db:
+        st = x.get("steps") or []
+        if st and st[0].get("v"):
+            r = ab.setdefault(st[0]["v"], [0, 0, 0]); r[0] += 1; r[1] += x["status"] in ("replied", "booked"); r[2] += x["status"] == "bounced"
+    for v in sorted(ab): print("  A/B site step 0 variant %s: %d sent, %d replied, %d bounced" % (v, *ab[v]))
 
 
 def wait_for_network(host="imap.gmail.com", minutes=20):
