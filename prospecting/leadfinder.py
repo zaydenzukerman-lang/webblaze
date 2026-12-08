@@ -118,6 +118,23 @@ def cert_info(d):
         return {"valid": None, "reason": str(e)[:60]}
 
 
+PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+def phone_has_viewport(url):
+    """12-08: some sites serve phones a separate mobile page (fieldchiropractic.com: desktop HTML has no viewport tag,
+    the iPhone HTML does). True/False, or None if the phone fetch failed (then the desktop result stands)."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": PHONE_UA, "Accept": "text/html"})
+        r = urllib.request.urlopen(req, timeout=12, context=ssl.create_default_context())
+        return bool(VIEWPORT.search(r.read(400_000).decode("utf-8", "ignore")))
+    except Exception: return None
+def placeholder_quote(vis, m):
+    """12-08: whole words from the match on ('Lorem ipsum dolor sit amet'), never a mid-word cut ('edic Injuries? ... Arth')."""
+    q = m.group(0)
+    if q.lower() == "lorem ipsum" and re.match(r"\s+dolor sit amet", vis[m.end():], re.I):   # the classic line, nothing after it
+        q += vis[m.end():m.end() + 15]
+    return q.strip(" ,.;:-|")
+
+
 def fetch_bounded(url, connect=12, budget=20):
     """Like site_audit.fetch but with a hard wall-clock budget: some servers trickle bytes forever
     (lightchiropracticcare.com took 34 minutes) and a per-read timeout never fires."""
@@ -155,14 +172,15 @@ def deep_audit(d):
             P.append(("cert", 8, ev))
         else:
             P.append(("insecure", 7, "no https; browsers show \"Not secure\""))
-    if not VIEWPORT.search(html_): P.append(("mobile", 6, "no viewport meta tag; not built for phones"))
+    if not VIEWPORT.search(html_) and phone_has_viewport(final or "https://" + d) is not True:   # 12-08: check the phone version too
+        P.append(("mobile", 6, "no viewport meta tag; not built for phones"))
     body = html_
     for tag in ("script", "style"):    # 12-07: unclosed block at the cut-off = code, not visible text (vigoglobal 'Lorem' in JSON)
         lo = body.lower(); i = lo.rfind("<" + tag)
         if i > lo.rfind("</" + tag): body = body[:i]
     vis = re.sub(r"\s+", " ", html.unescape(STRIP.sub(" ", body)))
     m = PLACEHOLDER.search(vis)
-    if m: P.append(("placeholder", 8, 'placeholder text visible on page: "%s"' % vis[max(0, m.start() - 15):m.end() + 20].strip()[:70]))
+    if m: P.append(("placeholder", 8, 'placeholder text visible on page: "%s"' % placeholder_quote(vis, m)[:70]))
     base = d.removeprefix("www.")    # 12-07: own subdomains are not spam (centralnewjersey.closetsbydesign.com hit 'jersey')
     spam = sorted(h for h in {urllib.parse.urlparse(u).netloc.removeprefix("www.").lower() for u in SPAM_HREF.findall(html_)}
                   if h != base and not h.endswith("." + base))
