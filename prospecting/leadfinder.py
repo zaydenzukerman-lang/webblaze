@@ -99,6 +99,16 @@ def exclusions():
     return sent, desk, previews, blocklist_cached()
 
 
+PREVIEWS_OK = os.path.join(HERE, "sequence", "previews.json")   # {domain: slug} = previews Zayden OK'd; this is the send switch
+def approved_previews():
+    """Domains in sequence/previews.json. Sindri 12-08 (1208-060314-bae6): the public/ folder exclusion was for the old manual
+    desk; now the Gmail sequencer sends previews, so an OK'd preview must stay in leads.json (pinned past --limit) or
+    sequence.queue() can never pick it. Unapproved previews (folder only) stay excluded: no plain email while Zayden decides."""
+    v = jload(PREVIEWS_OK, {})
+    if not isinstance(v, dict): raise SystemExit("previews.json is not a {domain: slug} dict; refusing to rank blind")
+    return {d.lower().strip().removeprefix("www.") for d in v}
+
+
 # ---------- deep audit (exact evidence only) ----------
 def cert_info(d):
     try:
@@ -475,13 +485,14 @@ def touched(ch, domain, *emails):
 
 # ---------- main flows ----------
 def rank(args, only=None):
-    P = pool(); sent, desk, previews, bl = exclusions()
+    P = pool(); sent, desk, previews, bl = exclusions(); pinned = approved_previews()
     cache = site_audit.load_cache(); deep_cache = jload(DEEP, {})
     rows = []
     for d, r in P.items():
         if only is not None and d not in only: continue
         label = re.sub(r"[^a-z0-9]", "", d.split(".")[0])
-        if d in sent or d in bl or d in desk or label in previews or any(len(pv) >= 6 and label.startswith(pv) for pv in previews): continue
+        if d in sent or d in bl or d in desk: continue
+        if d not in pinned and (label in previews or any(len(pv) >= 6 and label.startswith(pv) for pv in previews)): continue
         if (r.get("email") or "").lower() in bl: continue
         if args.niche and args.niche.lower() not in (r.get("niche") or "").lower(): continue
         if args.city and args.city.lower() not in (r.get("city") or "").lower(): continue
@@ -496,10 +507,11 @@ def rank(args, only=None):
         if hit and not hit[1]: n_out += 1; continue
         if hit: r = dict(r, replied=hit[1], last_touch=hit[0]); n_rep += 1
         keep.append(r)
-    rows = keep
+    rows = keep; live_pins = pinned & {r["domain"] for r in rows}   # OK'd previews still eligible after every gate so far
     log("contacted in last %d days (Instantly + sequencer): %d dropped, %d kept as REPLIED -> eligible %d" % (CONTACT_DAYS, n_out, n_rep, len(rows)))
     rows.sort(key=lambda r: -prelim(r, cache))
     top = rows[: args.deep] if only is None else rows
+    top += [r for r in rows[args.deep:] if r["domain"] in pinned] if only is None else []   # OK'd previews always get audited
     todo = [r["domain"] for r in top if r["domain"] not in deep_cache or args.refresh]
     log("deep-auditing %d sites (%d cached)" % (len(todo), len(top) - len(todo)))
     def timed(d):
@@ -518,6 +530,7 @@ def rank(args, only=None):
         scored.append((s, r, dp, parts))
     scored.sort(key=lambda x: -x[0])
     pick = [x for x in scored if x[0] > 0][: args.limit * (2 if args.owners else 1)]
+    pick += [x for x in scored if x[0] > 0 and x[1]["domain"] in pinned and x not in pick]   # OK'd previews ride past the cut
     owners = find_owners([x[1] for x in pick]) if args.owners and pick else {}
     final = []
     for s, r, dp, parts in pick:
@@ -529,7 +542,12 @@ def rank(args, only=None):
             r = {**r, "years": o.get("years") or r.get("years")}
             s, parts = score(r, dp, o, False)
         final.append(dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o))
-    final.sort(key=lambda x: -x["score"]); final = final[: args.limit]
+    final.sort(key=lambda x: -x["score"])
+    final = final[: args.limit] + [L for L in final[args.limit:] if L["domain"] in pinned]   # pinned previews survive the --limit cut
+    for L in final:
+        if L["domain"] in pinned: L["preview_ok"] = True
+    miss = live_pins - {L["domain"] for L in final}
+    if miss: log("approved previews NOT in leads (a gate dropped them): %s" % ", ".join(sorted(miss)))
     try:
         if args.reviews: enrich_reviews(final)
         for L in final: L["score"], L["parts"] = score(L, deep_cache.get(L["domain"], {}), L.get("owner"), False)
