@@ -1,0 +1,7 @@
+# Caches + data stay local (6 GB: sunbiz db/dump, page cache, owner data with personal emails)
+data/
+__pycache__/
+*.pyc
+*.log
+.env*
+*.key
