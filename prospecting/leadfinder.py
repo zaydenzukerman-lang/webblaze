@@ -21,11 +21,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "leadfinder"); os.makedirs(OUT, exist_ok=True)
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "ownerfinder"))
 import site_audit                                   # fetch(), audit(), cache
+import lead_facts                                   # niche/city from evidence, not the Maps search words (head 1208-120531-1480)
 MASTER = os.path.join(HERE, "leads_maps_master.csv")
 EXTRA = os.path.join(OUT, "pool_extra.json")        # leads from `find` (have rating/reviews/address)
 DEEP = os.path.join(OUT, "deep_cache.json")
 SENT = os.path.join(OUT, "sent_personal.json")
 LEADS = os.path.join(OUT, "leads.json")
+OWNER_FIX = os.path.join(OUT, "owner_overrides.json")   # hand-confirmed owner/niche facts beat the auto-match (head 1208-115712-a395)
 DESK = os.path.join(OUT, "lead-desk.html")
 YEAR = datetime.now().year
 DRY = False                                         # --dry-run: rank + print, write nothing
@@ -64,7 +66,40 @@ def pool():
             if d and "." in d: rows[d] = dict(r, domain=d)
     for r in jload(EXTRA, []):
         rows[r["domain"]] = {**rows.get(r["domain"], {}), **r}
+    for r in rows.values():   # master/pool_extra niche+city = the Maps SEARCH words, not facts; resolve() decides the real ones
+        r["maps_niche"], r["maps_city"] = r.get("niche", ""), r.get("city", "")
+    for d, fx in owner_fixes().items():
+        if d in rows: rows[d].update({k: v for k, v in fx.items() if k != "owner" and not k.startswith("_")})
     return rows
+
+
+def resolve(r, dp, o=None):
+    """Niche + city from the site/registry/Maps evidence (lead_facts). A hand-confirmed value in owner_overrides.json still wins."""
+    fx = owner_fixes().get(r["domain"], {}); f = (dp or {}).get("facts")
+    o = o or {}
+    n, nb = (fx["niche"], "manual") if fx.get("niche") else lead_facts.resolve_niche(r, f, o.get("sunbiz_name", ""))
+    c, cb = (fx["city"], "manual") if fx.get("city") else lead_facts.resolve_city(r, f, lead_facts.registry_city(o.get("sunbiz_address", "")), r.get("address", ""))
+    return dict(r, niche=n, niche_basis=nb, city=c, city_basis=cb)
+
+
+def ensure_facts(top, deep_cache):
+    """Old cache rows (and sites that drop Python's urllib) have no page facts yet: read the homepage once (curl fallback)."""
+    need = [r["domain"] for r in top if "facts" not in deep_cache.get(r["domain"], {})]
+    if not need: return
+    log("reading title/meta/h1/address for %d sites (niche + city evidence)" % len(need))
+    def go(d): return d, lead_facts.site_facts(lead_facts.fetch_html(d, lambda u: fetch_bounded(u)[0]) or lead_facts.fetch_html(d))
+    with ThreadPoolExecutor(16) as ex:
+        for d, f in ex.map(go, need): deep_cache.setdefault(d, {"domain": d, "problems": [], "modern": False})["facts"] = f
+
+
+def owner_fixes():
+    return {d: v for d, v in jload(OWNER_FIX, {}).items() if not d.startswith("_") and isinstance(v, dict)}
+
+
+def owner_fix(domain, o):
+    """A hand-confirmed owner wins over the sunbiz/site guess (neatwithknight: auto-match said Angel, then Michael; real owner Tatiana)."""
+    fx = owner_fixes().get(domain, {}).get("owner")
+    return {**(o or {}), "domain": domain, **fx} if fx else o
 
 
 def with_timeout(fn, secs, what):
@@ -201,6 +236,7 @@ def deep_audit(d):
     if spam: P.append(("hacked", 12, "hidden spam links to %s" % ", ".join(spam[:3])))
     m = FILE_SRC.search(html_)
     if m: P.append(("localfile", 7, "image loads from the owner's own computer: %s" % m.group(0)[5:70]))
+    res["facts"] = lead_facts.site_facts(html_)
     t = TITLE_RE.search(html_); title = re.sub(r"\s+", " ", html.unescape(t.group(1))).strip() if t else ""
     res["title"] = title[:90]
     if not title: P.append(("title", 3, "page has no <title>"))
@@ -542,7 +578,9 @@ def rank(args, only=None):
         for i, (d, res) in enumerate(zip(todo, ex.map(timed, todo)), 1):
             deep_cache[d] = res
             if i % 25 == 0: log("  audited %d/%d" % (i, len(todo)))
+    ensure_facts(top, deep_cache)
     if not DRY: jsave(DEEP, deep_cache)
+    top = [resolve(r, deep_cache.get(r["domain"])) for r in top]
     scored = []
     for r in top:
         dp = deep_cache.get(r["domain"], {})
@@ -554,7 +592,8 @@ def rank(args, only=None):
     owners = find_owners([x[1] for x in pick]) if args.owners and pick else {}
     final = []
     for s, r, dp, parts in pick:
-        o = owners.get(r["domain"])
+        o = owner_fix(r["domain"], owners.get(r["domain"]))
+        if o: r = resolve(r, dp, o)   # registry name/address join the evidence
         if o:
             hit = touched(ch, r["domain"], r.get("email"), o.get("best_email"))   # owner address can be a freemail we already emailed
             if hit and not hit[1]: log("  dropped %s: owner email already cold-emailed %s" % (r["domain"], hit[0])); continue

@@ -13,6 +13,8 @@ MASTER = os.path.join(HERE, "leads_maps_master.csv")
 SEENF  = os.path.join(HERE, "maps_seen.txt")
 LOG    = os.path.join(HERE, "maps_leadgen.log")
 FIELDS = ["name","website","domain","email","phone","city","niche","source"]
+# NOTE (head 1208-120531-1480): "niche"/"city" here are the SEARCH words ("moving company"+"Kendall FL"), not facts about the
+# business. leadfinder.py keeps them as maps_niche/maps_city and lead_facts.py decides the real niche/city from the site.
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 EMAIL_RE = re.compile(r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}')
 

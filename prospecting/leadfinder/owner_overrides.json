@@ -1,0 +1,64 @@
+{
+ "_note": "Hand-confirmed owner/business facts. leadfinder.rank applies these AFTER the sunbiz/site owner match, so a wrong auto-match can't come back on the next cron run. Keys = domain. 12-08 (head 1208-120531-1480): niche/city now come from evidence (lead_facts.py: site title/meta/h1/address > Maps search words); only put niche/city here when the site itself can't show it.",
+ "neatwithknight.com": {
+  "_why": "head 1208-115712-a395 (Sindri confirmed 12-08): auto-match grabbed an unrelated KNIGHT LLC (Michael Knight, sunbiz L20000248250) and guessed angel@/michael@. Real owner = Tatiana Knight Casas; business = professional organizer, Miami. City kept here: the site prints no address (resolver alone would fall back to the Maps search area, Key Biscayne).",
+  "city": "Miami FL",
+  "phone": "(305) 502-6391",
+  "name": "Neat with Knight",
+  "owner": {
+   "business": "Neat with Knight, LLC",
+   "owner_first": "Tatiana",
+   "owner_last": "Knight Casas",
+   "owner_title": "Owner",
+   "source": "manual (Sindri 12-08)",
+   "match_confidence": 1.0,
+   "best_email": "tatiana@neatwithknight.com",
+   "lead_email": "tatiana@neatwithknight.com",
+   "email_status": "unknown",
+   "alt_emails": "",
+   "email_basis": "manual-confirmed (Sindri 12-08)",
+   "sunbiz_doc": "",
+   "sunbiz_name": "",
+   "sunbiz_address": "",
+   "match_evidence": "manual",
+   "years": null,
+   "niche": "professional organizer",
+   "city": "Miami FL"
+  }
+ },
+ "mayfielddesigngroup.com": {
+  "_why": "head 1208-120030-2209 audit: registry matched unrelated 'MAYFIELD GROUP LLC' (Mitchell Mansfield) on the one word MAYFIELD. Site: 'Bill Mayfield, lead designer and owner of Mayfield Design Group'. Site = custom furniture & interiors. No guessed email (info@ is used).",
+  "name": "Mayfield Design Group",
+  "owner": {
+   "business": "Mayfield Design Group",
+   "owner_first": "Bill",
+   "owner_last": "Mayfield",
+   "owner_title": "Owner",
+   "source": "website (manual 12-08)",
+   "match_confidence": 0.9,
+   "best_email": "",
+   "alt_emails": "",
+   "email_basis": "none (site lists info@ only)",
+   "sunbiz_doc": "",
+   "sunbiz_name": "",
+   "sunbiz_address": "",
+   "match_evidence": "manual: site About text",
+   "years": null,
+   "niche": "custom furniture & interiors"
+  }
+ },
+ "whiskgourmet.com": {
+  "_why": "head 1208-120030-2209 audit: registry owner Danielle Dea (WHISK GOURMET LLC, home address, no zip/site match) is unconfirmed; press names chef-owner Brendan Connor, site names Exec Chef Michelle Minotti. Name blanked -> 'Hi,'. Restaurant is at 7382 SW 56th Ave, South Miami 33143.",
+  "owner": {
+   "owner_first": "",
+   "owner_last": "",
+   "owner_title": "",
+   "source": "blanked (unconfirmed)",
+   "match_confidence": 0,
+   "best_email": "",
+   "alt_emails": "",
+   "email_basis": "none (owner unconfirmed)",
+   "years": null
+  }
+ }
+}
