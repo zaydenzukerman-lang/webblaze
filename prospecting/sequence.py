@@ -370,6 +370,8 @@ def queue(limit):
         if L["domain"] in have or L["domain"] in sent_lf: continue
         if L.get("replied"): continue   # 12-07: desk keeps past repliers for Zayden's personal touch; never a cold email
         if re.search(SITE_SKIP_NICHE, (L.get("niche") or "").lower()): continue   # head 12-07: law leads held (same as the SEO attorney drop)
+        sys.path.insert(0, os.path.join(HERE, "seo")); import chain_rules
+        if chain_rules.check(L)[0] is False: continue   # head 12-08 (1208-001343-a87e): chains/franchises never get a cold email (both tracks)
         o = L.get("owner") or {}
         to, fb = pick_to(o, L)
         if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through

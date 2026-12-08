@@ -13,7 +13,7 @@ Rules:
 import json, os, re, sys, time, unicodedata, urllib.request
 import sys as _sys, os as _os; _sys.path.insert(0, _os.path.expanduser("~/webblaze/prospecting")); from suppression import is_suppressed
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, "seo")); import geo_gate, niche_rules
+sys.path.insert(0, os.path.join(HERE, "seo")); import geo_gate, niche_rules, chain_rules
 K = open(os.path.expanduser("~/.instantly-key")).read().strip()
 H = {"Authorization": "Bearer " + K, "User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
 MAIN = "5da84137-14a1-49ca-bd7e-b70c74132501"
@@ -139,6 +139,9 @@ def ok_lead(L, email):
     # senior-living/ALF leads whose title or Maps name says placement/referral/advisor are referral agencies, not
     # facilities. seo/niche_rules.py; homepage title/H1 cached in seo/niche_title_cache.json.
     if niche_rules.check(L)[0] is False: return False
+    # 2026-12-08 (Cornifer, head 1208-001343-a87e): chains/franchises/corporate parents (5+ Maps listings on one domain,
+    # known brand, or a franchise/multi-location homepage) won't buy local SEO from a cold email. seo/chain_rules.py.
+    if chain_rules.check(L)[0] is False: return False
     return True
 
 

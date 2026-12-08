@@ -13,7 +13,7 @@ Maps rank depends on where the searcher is; we always quote the exact search we 
 import argparse, collections, html, json, os, re, subprocess, sys, time, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import leadfinder as lf, site_audit
-sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, geo_gate
+sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, geo_gate, chain_rules
 OUT = os.path.join(HERE, "seo"); os.makedirs(OUT, exist_ok=True)
 MAPS = os.path.join(OUT, "maps_cache.json"); LEADS = os.path.join(OUT, "leads.json"); DESK = os.path.join(OUT, "desk.html")
 DONE_GROUPS = os.path.join(OUT, "groups_done.json"); GEO_DROPPED = os.path.join(OUT, "geo_dropped.json")
@@ -219,6 +219,7 @@ def run(a):
         for r in res:                                             # everyone else Google showed: new businesses, email found later
             d = r["domain"]
             if not d or r["pos"] <= 3 or r["pos"] > MAX_POS or d in have or d in pool_domains or d in excl or any(c in d for c in lf.CHAINS): continue
+            if chain_rules.check(dict(domain=d), site=False)[0] is False: continue   # 12-08 head a87e: chain/franchise (known brand or 5+ Maps listings)
             comps = [c for c in top3 if c["domain"] != d][:3]
             if len(comps) < 2: continue
             if far(r["maps"], city): continue                      # 12-07 root-cause fix: extras were saved with city=query town wherever they were

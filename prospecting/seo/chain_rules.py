@@ -1,0 +1,208 @@
+"""Chain / franchise / corporate-parent gate for EVERY lead pool (SEO track, site track, staging).
+
+2026-12-08 (Cornifer, head 1208-001343-a87e): multi-location chains and franchises won't buy local SEO from a
+cold email (the location manager can't, the corporate office already has an agency). Drop a lead when:
+  1. KNOWN: its domain is a known chain/franchise/corporate parent (KNOWN below; exact domain or a subdomain of it).
+     Seeded with head's examples (atria, atlas senior living, morselife, rlcommunities) + national brands.
+     Regional multi-location firms are caught by rule 2/3 instead.
+  2. MAPS: 5+ separate Google Maps listings (distinct place ids AND distinct ~1 km pins) link to the same domain,
+     counted over every Maps search we ever cached (seo/maps_cache.json) + every lead's competitor list.
+  3. SITE: the homepage shows a franchise ('each office is independently owned', 'franchise opportunities',
+     'own a franchise') or says 5+ locations in chain wording ('40+ locations', 'over 15 offices across Florida').
+     Location-page links are NOT a signal (single-shop contractors have /locations/<town> SEO pages).
+SHARED: a domain that 3+ differently-named Maps listings use (calendly.com, a pool-lead marketplace) isn't the
+business's own site; the email would go to the wrong place. Dropped too (different reason).
+
+check(L) -> (ok, why). Never fails open into a drop: an unreadable homepage just skips signal 3.
+Homepage results cached in seo/chain_site_cache.json (per domain).
+"""
+import html as H, json, os, re, ssl, threading, urllib.request
+from collections import defaultdict
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SITE_CACHE = os.path.join(HERE, "chain_site_cache.json")
+MAPS_CACHE = os.path.join(HERE, "maps_cache.json")
+POOLS = [os.path.join(HERE, "leads.json"), os.path.join(HERE, "..", "leadfinder", "leads.json")]
+MIN_LOC = 5
+
+KNOWN = set("""
+atriaseniorliving.com atlasseniorliving.com morselife.org rlcommunities.com brookdale.com sunriseseniorliving.com
+discoveryseniorliving.com sonidaseniorliving.com lcsnet.com ericksonseniorliving.com watercrestseniorliving.com
+seniorlifestyle.com allegro.com acts-retirement.org mbkseniorliving.com sagelifestyle.com aspendental.com
+heartland.com coastdentalcare.com greatexpressions.com 1stfamilydental.com smiledirectclub.com safelite.com
+caliber.com carstar.com maaco.com mavis.com tirekingdom.com glassusa.com meineke.com midas.com uhaul.com
+allied.com twomenandatruck.com cubesmart.com publicstorage.com extraspace.com geico.com primerica.com
+goosehead.com rate.com revolutionmortgage.com edwardjones.com ameriprise.com northwesternmutual.com
+visitingangels.com homeinstead.com rightathome.net comfortkeepers.com interimhealthcare.com seniorhelpers.com
+brightstarcare.com amedisys.com encompasshealth.com baptisthealth.net holy-cross.com hearusa.com trulynolen.com
+callnorthwest.com moneymart.com atax.com libertytax.com californiaclosets.com closetfactory.com
+alliant.com hilbgroup.com pgwautoglass.com chisouthfl.org alliancespinejoint.com miamiwellness.com spinewellnessamerica.com
+implantcenterofmiami.com securespace.com vidavitalmedical.com thepalace.org 50floor.com goarmstrong.com gentlegiant.com
+merceradvisors.com tshc.com hearinglife.com ubreakifix.com
+""".split())
+# hand-checked false positives of the homepage text signal (12-08): never dropped by rule 3
+ALLOW = set("""
+seacoastconstruction.net
+""".split())
+
+# 'independently owned and operated' alone is NOT a franchise signal: single shops say 'proud to be independently owned
+# -- not a corporate chain'. It counts only as 'each <office/studio> is independently owned' (franchise disclaimer).
+FRANCHISE = re.compile(r"\beach\s+(?:[\w\u00ae'\u2019.-]+\s+){0,3}(?:is\s+)?independently owned|franchises? (?:is|are) independently owned|"
+                       r"network of independently owned|independently owned and operated franchise|"
+                       r"franchise (opportunit|information|inquir|info)|own(ing)? a franchise|become a franchisee|"
+                       r"franchising opportunit|insurance franchise", re.I)
+LOC_LINK = re.compile(r"href=[\"'](?:https?://(?:www\.)?([^/\"']+))?/(?:locations?|communities|our-communities|community|offices|"
+                      r"branches|clinics|find-a-location|our-locations|senior-living)/([a-z0-9][a-z0-9-]{2,})/?[\"'#?]", re.I)
+# 'N locations' counts only with chain wording: 'N+ locations', or 'over/our/with/across ... N offices', or
+# 'N offices across/in/nationwide'. Phone numbers ('232.3378 Offices'), dates ('Jun 11 LOCATIONS', '2024 Locations'),
+# 'one of 300 offices doing X', 'serving 35 locations' (= service-area towns) and 'offices just like ours' don't count.
+LOC_TEXT = re.compile(r"(?:(?<=\s)|^)(\d{1,3}(?:,\d{3})?)(\+?)\s+(?:convenient\s+|south florida\s+|florida\s+)?(locations|offices|clinics|branches|stores)\b(.{0,24})", re.I)
+LOC_PRE = re.compile(r"(?:over|than|with|our|its|has|have|at|all|nearly|almost|to|operates|operating|now)\s*$", re.I)
+LOC_POST = re.compile(r"^\s*(?:across|in\b|throughout|nationwide|statewide|coast|including|are\b|around)", re.I)
+LOC_NEG_PRE = re.compile(r"(?:one of|serving|serve|of|\d[\d.)\s-]*|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\s*$", re.I)
+
+
+def loc_text(text):
+    for m in LOC_TEXT.finditer(text):
+        n = int(m.group(1).replace(",", ""))
+        if n < MIN_LOC or n > 5000 or m.group(1).startswith("0"):
+            continue
+        pre = text[max(0, m.start() - 30):m.start()]
+        if LOC_NEG_PRE.search(pre) or re.search(r"just like|like ours", m.group(4), re.I):
+            continue
+        if m.group(2) == "+" or LOC_PRE.search(pre) or LOC_POST.search(m.group(4)):
+            return m.group(0)[:60].strip()
+    return ""
+LOC_SKIP = {"contact", "directions", "map", "hours", "near-me", "all", "search", "page", "feed"}
+
+_lock = threading.Lock()
+_site = None
+_maps = None
+
+
+def _dom(d):
+    return (d or "").lower().strip().removeprefix("www.")
+
+
+def known(d):
+    d = _dom(d)
+    return any(d == k or d.endswith("." + k) for k in KNOWN)
+
+
+def maps_index():
+    """domain -> {fid: (pin, name)} over every cached Maps search + every pool lead's own listing and competitors."""
+    global _maps
+    if _maps is not None:
+        return _maps
+    idx = defaultdict(dict)
+
+    def add(d, u, n):
+        d = _dom(d)
+        f = re.search(r"!1s(0x[0-9a-f]+:0x[0-9a-f]+)", u or "")
+        g = re.search(r"!3d(-?[\d.]+)!4d(-?[\d.]+)", u or "")
+        if d and f and g:
+            idx[d][f.group(1)] = ((round(float(g.group(1)), 2), round(float(g.group(2)), 2)), (n or "").strip())
+    try:
+        for v in json.load(open(MAPS_CACHE)).values():
+            for r in v.get("results", []):
+                add(r.get("domain"), r.get("maps"), r.get("name"))
+    except Exception:
+        pass
+    for p in POOLS:
+        try:
+            for L in json.load(open(p)):
+                add(L.get("domain"), L.get("my_maps") or L.get("maps"), L.get("maps_name") or L.get("name"))
+                for c in L.get("competitors", []) or []:
+                    add(c.get("domain"), c.get("maps"), c.get("name"))
+        except Exception:
+            pass
+    _maps = idx
+    return idx
+
+
+def _norm(n):
+    return re.sub(r"[^a-z0-9]", "", n.lower())
+
+
+def maps_signal(d):
+    """(n_locations, n_names, shared?) for domain d."""
+    v = maps_index().get(_dom(d), {})
+    pins = {p for p, _ in v.values()}
+    n = min(len(v), len(pins))
+    names = {_norm(x) for _, x in v.values() if x}
+    # shared domain: 3+ listings at 3+ different pins whose names share no 5-letter stem with each other or the
+    # domain (same-pin listings with different names = one practice's doctor listings, not a shared domain)
+    lab = re.sub(r"[^a-z0-9]", "", _dom(d).split(".")[0])
+    odd = {}
+    for p, x in v.values():
+        k = _norm(x)
+        if k and k[:5] not in lab and lab[:5] not in k:
+            odd.setdefault(k[:5], set()).add(p)
+    shared = len(odd) >= 3 and len(set().union(*odd.values())) >= 3
+    return n, len(names), shared
+
+
+def _site_load():
+    global _site
+    if _site is None:
+        try:
+            _site = json.load(open(SITE_CACHE))
+        except Exception:
+            _site = {}
+    return _site
+
+
+def site_save():
+    with _lock:
+        tmp = "%s.%d.tmp" % (SITE_CACHE, threading.get_ident())
+        json.dump(_site_load(), open(tmp, "w"), indent=0)
+        os.replace(tmp, SITE_CACHE)
+
+
+def site_signal(d, url=None, refresh=False, save=True):
+    """{'ok', 'franchise': str, 'loc_links': [slugs], 'loc_text': str} from the homepage (cached)."""
+    d = _dom(d); c = _site_load()
+    if d in c and not refresh:
+        return c[d]
+    r = {"ok": False, "franchise": "", "loc_links": [], "loc_text": "", "err": ""}
+    ctx = ssl.create_default_context(); ctx.check_hostname = False; ctx.verify_mode = ssl.CERT_NONE
+    for u in ([url] if url else []) + ["https://" + d, "https://www." + d, "http://" + d]:
+        try:
+            req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36"})
+            page = urllib.request.urlopen(req, timeout=15, context=ctx).read(1500000).decode("utf-8", "ignore")
+        except Exception as e:
+            r["err"] = str(e)[:100]; continue
+        text = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", page))))
+        f = FRANCHISE.search(text)
+        slugs = sorted({m.group(2).lower() for m in LOC_LINK.finditer(page)
+                        if (not m.group(1) or d in m.group(1).lower()) and m.group(2).lower() not in LOC_SKIP})
+        r = {"ok": True, "franchise": f.group(0) if f else "", "loc_links": slugs[:40], "loc_text": loc_text(text), "err": ""}
+        break
+    with _lock:
+        c[d] = r
+    if save:
+        site_save()
+    return r
+
+
+def check(L, site=True, refresh=False):
+    """(False, why) = chain/franchise/shared domain -> drop. (True, '') = fine."""
+    d = _dom(L.get("domain"))
+    if not d:
+        return True, ""
+    if known(d):
+        return False, "chain rule: known chain/franchise/corporate parent (%s)" % d
+    n, nn, shared = maps_signal(d)
+    if shared:
+        return False, "shared-domain rule: %d differently-named Maps listings use %s (not this business's own site)" % (n, d)
+    if n >= MIN_LOC:
+        return False, "chain rule: %d separate Google Maps listings link to %s" % (n, d)
+    if site and d not in ALLOW:
+        # loc_links (location/community page links) are kept in the cache for review only: on single-shop contractor
+        # sites they are usually city SEO pages (/locations/boca-raton), so they never drop a lead on their own.
+        s = site_signal(d, L.get("website"), refresh)
+        if s.get("franchise"):
+            return False, "chain rule: homepage says '%s' (franchise)" % s["franchise"]
+        if s.get("loc_text"):
+            return False, "chain rule: homepage says '%s'" % s["loc_text"]
+    return True, ""
