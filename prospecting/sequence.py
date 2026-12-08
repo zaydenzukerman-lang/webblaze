@@ -255,6 +255,42 @@ def hold_optouts(db):
             x["status"] = "optout"; x["notes"] = ((x.get("notes") or "") + " | DO-NOT-EMAIL %s: %s" % (now()[:10], why)).strip(" |"); n += 1
             log("DO-NOT-EMAIL -> optout %s (%s)" % (x["domain"], why))
     return n
+# 12-08 (head 1208-033346-a96e): blfmiami.com shared admin@blfmiami.com with a dropped attorney lead. Any lead whose email
+# (or own domain) matches a seo/niche_dropped.json entry is the same dropped business: never queued, never sent, no follow-ups.
+NICHE_DROPPED = os.path.join(HERE, "seo", "niche_dropped.json")
+_ND = None
+def niche_drop_hit(domain, *emails):
+    """Reason string if this lead matches a niche_dropped entry (exact email, or exact business domain), else ''.
+    Raises if the file is missing or empty: never send blind."""
+    global _ND
+    if _ND is None:
+        em, dom = {}, {}
+        for e in json.load(open(NICHE_DROPPED)):
+            l = e.get("lead") or {}; o = l.get("owner") or {}; d = _host(l.get("domain") or l.get("website"))
+            tag = "%s (%s)" % (d or l.get("name", "?"), (e.get("rule") or e.get("why") or "")[:40])
+            for v in [l.get("email"), o.get("best_email"), o.get("lead_email"), o.get("alt_emails")] + list(l.get("other_emails") or []):
+                for p in re.split(r"[\s,;]+", (v or "").strip().lower()):
+                    if "@" in p: em.setdefault(p, tag)
+            if d and "." in d: dom.setdefault(d, tag)
+        if len(em) < 100: raise RuntimeError("niche_dropped data looks empty (%d emails)" % len(em))
+        _ND = (em, dom)
+    em, dom = _ND
+    for e in (p for v in emails for p in re.split(r"[\s,;]+", (v or "").strip().lower())):
+        if e and e in em: return "email %s = dropped %s" % (e, em[e])
+    d = _host(domain)
+    return ("domain %s = dropped %s" % (d, dom[d])) if d in dom else ""
+def hold_niche_drops(db):
+    """New email to a dropped business -> 'held'; already-sent one -> no_followup (stays 'sent' so replies are still caught)."""
+    n = 0
+    for x in db:
+        if x["status"] not in ("approved", "sent") or (x["status"] == "sent" and x.get("no_followup")): continue
+        why = niche_drop_hit(x["domain"], x.get("to"), x.get("fallback"))
+        if not why: continue
+        if x["status"] == "approved": x["status"] = "held"
+        else: x["no_followup"] = True
+        x["notes"] = ((x.get("notes") or "") + " | NICHE DROP %s: %s" % (now()[:10], why)).strip(" |"); n += 1
+        log("NICHE DROP %s %s (%s)" % ("held" if x["status"] == "held" else "no follow-ups", x["domain"], why))
+    return n
 _FREE_ALL = FREEMAIL | {"ymail.com","me.com","mac.com","verizon.net","cox.net","earthlink.net","sbcglobal.net","protonmail.com","proton.me",
                         "rocketmail.com","mail.com","gmx.com","zoho.com","hotmail.es","yahoo.es","aim.com","optonline.net","juno.com"}
 _INSTANTLY = None
@@ -377,6 +413,7 @@ def queue(limit):
         if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
+        if niche_drop_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-08: never email a niche_dropped business
         why = site_stale(L)                                                    # 12-07 Hermes wb-7: dead site -> dead inbox -> call, don't email
         if why: to_call_list(L, why); log("STALE SITE -> call list %s (%s)" % (L["domain"], why)); continue
         if fb and not mx_ok(fb): fb = ""
@@ -407,6 +444,7 @@ def queue(limit):
             to, fb = fb, ""
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
+        if niche_drop_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-08: never email a niche_dropped business
         import seo_instantly
         if not seo_instantly.ok_lead(L, to): continue          # same quality bar as the Instantly SEO campaign (#4-#20, real local business)
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
@@ -674,6 +712,7 @@ def send(dry):
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
     if hold_optouts(db) and not dry: jsave(DB, db)              # 12-07 do-not-email gate, runs whether or not Instantly's API works
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: free their slots before the top-up
+    if hold_niche_drops(db) and not dry: jsave(DB, db)          # 12-08: niche_dropped businesses never get a new email or a follow-up
     waiting = sum(1 for x in db if x["status"] == "approved")
     waiting_seo = sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo")
     waiting_site = waiting - waiting_seo
@@ -681,6 +720,7 @@ def send(dry):
         queue(max(0, SITE_CAP - waiting_site)); db = jload(DB, [])
     if hold_optouts(db) and not dry: jsave(DB, db)
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: last check right before building today's list
+    if hold_niche_drops(db) and not dry: jsave(DB, db)          # 12-08: same, right before building today's list
     today = time.strftime("%Y-%m-%d"); sent_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today)
     due = []
     for x in db:
