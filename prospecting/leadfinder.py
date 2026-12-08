@@ -219,6 +219,10 @@ def deep_audit(d):
             res["problems"].append(("down", 10, "site did not load on https or http (python, curl and a real browser all failed)")); return res
         else:
             res["load_unconfirmed"] = True; return res        # server answered (error / bot check / cert) or unproven: no claim
+    # 12-08 wb-6 (drbradkern.net): a near-empty 200 body (parked/dying host, JS stub) gave 'no viewport' + 'no <title>'
+    # claims for a page that wasn't really there. An empty page proves nothing: no claim.
+    if len(re.sub(r"\s+", "", html_ or "")) < 300:
+        res.update(load_unconfirmed=True, empty_body=len(html_ or "")); return res
     res.update(secs=round(secs, 1) if secs is not None else None, final=final)
     P = res["problems"]
     if not final.startswith("https://"):
