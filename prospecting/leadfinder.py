@@ -45,7 +45,7 @@ TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 GENERIC_TITLE = re.compile(r"^\s*(home|index|untitled|welcome|my site|new page|website|home page|default)\s*$|mysite|just another|index of|wix\.com|weebly", re.I)
 OLD_BUILDER = re.compile(r"FrontPage\.Editor|Microsoft FrontPage|homestead\.com|yola\.com|sitebuilder\.com|GoDaddy Website Builder|Adobe GoLive|Netscape Composer|Dreamweaver MX|<frameset", re.I)
 SPAM_HREF = re.compile(r"""href=["'](https?://[^"'/]*(?:oakley|jersey|pandora|viagra|cialis|casino|replica|rolex|louboutin|(?<![a-z])ugg|nfljerseys|cheapjerseys|payday|poker|betting|slot|essay|porn|xxx)[^"'/]*)""", re.I)
-VIEWPORT = re.compile(r'<meta[^>]+name=["\']viewport', re.I)
+VIEWPORT = re.compile(r'<meta\b[^>]*?\bname\s*=\s*\\?["\']?viewport\b', re.I)   # 12-08: any attribute order, unquoted (name=viewport) and JS-escaped (name=\"viewport\") count too
 
 
 def jload(p, d):
@@ -121,11 +121,12 @@ def cert_info(d):
 PHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 def phone_has_viewport(url):
     """12-08: some sites serve phones a separate mobile page (fieldchiropractic.com: desktop HTML has no viewport tag,
-    the iPhone HTML does). True/False, or None if the phone fetch failed (then the desktop result stands)."""
+    the iPhone HTML does). True/False, or None if the phone fetch failed or was cut off (then deep_audit makes NO mobile claim)."""
     try:
         req = urllib.request.Request(url, headers={"User-Agent": PHONE_UA, "Accept": "text/html"})
         r = urllib.request.urlopen(req, timeout=12, context=ssl.create_default_context())
-        return bool(VIEWPORT.search(r.read(400_000).decode("utf-8", "ignore")))
+        h = r.read(8_000_000).decode("utf-8", "ignore")   # 12-08: deerfieldautoservice.com is a 6 MB JS bundle with the viewport tag at byte ~6.0M
+        return True if VIEWPORT.search(h) else (None if len(h) >= 7_900_000 else False)
     except Exception: return None
 def placeholder_quote(vis, m):
     """12-08: whole words from the match on ('Lorem ipsum dolor sit amet'), never a mid-word cut ('edic Injuries? ... Arth')."""
@@ -172,8 +173,11 @@ def deep_audit(d):
             P.append(("cert", 8, ev))
         else:
             P.append(("insecure", 7, "no https; browsers show \"Not secure\""))
-    if not VIEWPORT.search(html_) and phone_has_viewport(final or "https://" + d) is not True:   # 12-08: check the phone version too
-        P.append(("mobile", 6, "no viewport meta tag; not built for phones"))
+    if not VIEWPORT.search(html_):   # 12-08: check the phone version too (read up to 8 MB; a cut-off page is never proof of 'no viewport')
+        ph = phone_has_viewport(final or "https://" + d)
+        if ph is None: time.sleep(2); ph = phone_has_viewport(final or "https://" + d)   # allsecurityinsurance.com: phone fetch flaky, sends phones to m.<domain>
+        if ph is False:   # claim only when BOTH versions were read and neither has the tag; phone fetch failed twice = unknown = no claim
+            P.append(("mobile", 6, "no viewport meta tag; not built for phones"))
     body = html_
     for tag in ("script", "style"):    # 12-07: unclosed block at the cut-off = code, not visible text (vigoglobal 'Lorem' in JSON)
         lo = body.lower(); i = lo.rfind("<" + tag)
