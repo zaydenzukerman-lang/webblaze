@@ -112,7 +112,9 @@ MAX_POS = 20          # 2026-10-29: #21-#80 were mostly irrelevant results (dent
 BIG_BRANDS = {"chase.com","bankofamerica.com","wellsfargo.com","statefarm.com","allstate.com","geico.com","progressive.com","farmersinsurance.com",
               "nationwide.com","libertymutual.com","citi.com","citibank.com","usbank.com","pnc.com","truist.com","hrblock.com","jacksonhewitt.com",
               "aspendental.com","heartland.com","westernunion.com","ups.com","fedex.com","walgreens.com","cvs.com","walmart.com","homedepot.com"}
-ROLE_BAD = re.compile(r"^(phishing|abuse|security|privacy|legal|compliance|noreply|no-reply|donotreply|postmaster|webmaster|careers|jobs|hr|media|press|investor)", re.I)
+ROLE_BAD = re.compile(r"^(phishing|abuse|security|privacy|legal|compliance|noreply|no-reply|donotreply|postmaster|webmaster|careers|jobs|hr|media|press(?![a-z0-9])|investor)", re.I)
+# 12-08 (head 1208-101200-a438): press only as the whole local part or before a separator (press@, press.office@, press-team@);
+# the bare prefix hit pressurewashcapecoral@gmail.com. Test: python3 seo/test_role_bad.py
 
 
 def ok_lead(L, email):

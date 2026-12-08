@@ -373,6 +373,8 @@ def designer_email(L, addr):
             log("DESIGNER CHECK fetch failed %s (%s): no verdict" % (L["domain"], str(e)[:60])); _PAGE[url] = ""
     t = _PAGE[url]
     if "@" not in a or a == "probe@invalid": return ""
+    me, dom = _host(L.get("domain") or L.get("website")), a.split("@", 1)[1]
+    if dom == me or (dom not in _FREE_ALL and _lab(dom) == _lab(me)): return ""   # 12-08 (a438): own-domain inbox is never the designer's (evergreenturf 'site by')
     for m in re.finditer(re.escape(a), t):
         ctx = t[max(0, m.start() - 250):m.start()]
         c = list(CREDIT_RE.finditer(ctx))
@@ -386,7 +388,9 @@ def designer_email(L, addr):
 # 12-08 (head 1208-060500-31d5, Hermes wb2_site_pick_check_0610): font authors' addresses ride in on @font-face/OFL license
 # comments and get scraped as the business email (impallari@ x6 SEO leads, wweeiihhuuaanngg@ x4, anapbm@ x2), plus the
 # cesarhurtadodds designer. Hard list for the known ones; the shared-email net below catches the rest.
-FONT_RE = re.compile(r"font|licen[cs]e|\bofl\b|typeface|glyph|foundry|reserved font name", re.I)
+# 12-08 (head 1208-101200-a438): bare "font"/"license" hit soshandyman's old <font size> tag; real license comments say
+# "this font software is licensed under the SIL Open Font License" / "Reserved Font Name".
+FONT_RE = re.compile(r"@font-face|font software|open font licen[cs]e|\bofl\b|reserved font name|typeface|glyph|foundry", re.I)
 BAD_EMAILS = set("""
 saigroupfl@gmail.com impallari@gmail.com wweeiihhuuaanngg@gmail.com anapbm@gmail.com
 """.split())
