@@ -515,6 +515,7 @@ def pick_to(o, L):
 
 def queue(limit):
     db = jload(DB, []); have = {x["domain"] for x in db}
+    used_to = {(x.get(k) or "").strip().lower() for x in db for k in ("to", "fallback")} - {""}   # 12-08 Hermes wb-3: one cold pitch per INBOX (sister sites share info@)
     sent_lf = set(jload(LF_SENT, [])); added = []
     pv = jload(PREVIEWS, {})
     pool = sorted(jload(LF_LEADS, []), key=lambda L: (L["domain"] not in pv, -L["score"]))   # leads with a finished preview go first
@@ -547,11 +548,13 @@ def queue(limit):
         label = re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0])
         cands = [L.get("name"), o.get("sunbiz_name"), o.get("business")]
         biz = next((c for c in cands if c and (re.sub(r"[^a-z0-9]", "", c.lower())[:5] in label or label[:5] in re.sub(r"[^a-z0-9]", "", c.lower()) or c == L.get("name"))), L.get("name") or L["domain"])
+        if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
+        if fb and fb.strip().lower() in used_to: fb = ""
         rec = dict(domain=L["domain"], business=biz[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""),
                    niche=L.get("niche", ""), city=L.get("city", ""), phone=L.get("phone", ""), problems=L.get("problems", []), score=L["score"],
                    status="approved", steps=[], created=now(), notes="", slug=pv.get(L["domain"], ""))   # Zayden 10-14: send without an approval step
-        db.append(rec); added.append(rec)
+        db.append(rec); added.append(rec); used_to |= {to.strip().lower(), (fb or "").strip().lower()} - {""}
         if len(added) >= limit: break
     # SEO track: good websites that aren't in Google Maps' top 3 (seo/leads.json from seofinder.py)
     seo_room = max(0, SEO_SHARE - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))
@@ -581,11 +584,13 @@ def queue(limit):
             log("BAD EMAIL skip %s -> %s (%s)" % (L["domain"], to, dz))
             if not fb or not seo_instantly.ok_lead(L, fb): continue
             to, fb = fb, ""
+        if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
+        if fb and fb.strip().lower() in used_to: fb = ""
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""), niche=L.get("niche", ""), city=L.get("city", ""),
                    query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), place_id=L.get("place_id", ""), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
         if L.get("rank_recheck"): rec["rank_recheck"] = L["rank_recheck"]   # 12-07: stale staged rank -> live re-pull in send() before drafting
-        db.append(rec); added.append(rec); have.add(L["domain"]); seo_room -= 1
+        db.append(rec); added.append(rec); have.add(L["domain"]); seo_room -= 1; used_to |= {to.strip().lower(), (fb or "").strip().lower()} - {""}
     jsave(DB, db); log("queued %d (auto-approved)" % len(added)); build_approve(db)
 
 
