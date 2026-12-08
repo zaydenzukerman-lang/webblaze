@@ -427,13 +427,21 @@ PARKED_RE = re.compile(r"defaultwebpage\.cgi|suspendedpage\.cgi|future home of s
                        r"domain (?:is|may be) for sale|buy this domain|account has been suspended|<title>\s*index of /|"
                        # 12-08 (head 1208-180659-9a1a, Hermes wb-6): shieldrichardsonlaw.com = 183-byte Network Solutions parked
                        # <frameset> -> searchvity.com/?dn=..., and the SEO opener said 'Your website looks great'.
-                       r"searchvity|<frameset", re.I)
+                       r"searchvity", re.I)
+# 12-08 (head 1208-180959-9991): a bare <frameset> is also how real businesses do registrar frame-forwarding, so it only
+# counts as parked when the fetched body is tiny (< 2 KB; Shield's parked frameset = 183 bytes). Never permanently drop a real site.
+FRAMESET_RE, FRAMESET_MAX = re.compile(r"<frameset", re.I), 2048
 def site_parked(L):
     """Reason if the lead's homepage (live read) is a hosting default/parked/suspended page, else ''. Fetch fail = ''."""
     url = L.get("website") or "https://" + L["domain"]
     designer_email(L, "probe@invalid")            # fills the page cache
-    m = PARKED_RE.search(_RAW.get(url, "")[:20000])
-    return ("homepage is a hosting placeholder (%s)" % m.group(0)[:40]) if m else ""
+    raw = _RAW.get(url, "")
+    m = PARKED_RE.search(raw[:20000])
+    if m: return "homepage is a hosting placeholder (%s)" % m.group(0)[:40]
+    body = re.sub(r"\A<!-- final-url: [^\n]*-->\n", "", raw)       # strip our own final-url marker before measuring
+    if FRAMESET_RE.search(body) and len(body.encode("utf-8")) < FRAMESET_MAX:
+        return "homepage is a hosting placeholder (<frameset, %d bytes)" % len(body.encode("utf-8"))
+    return ""
 def designer_email(L, addr):
     """Reason string if `addr` appears on the lead's homepage inside a web-designer/agency credit, else ''."""
     a = (addr or "").strip().lower()
