@@ -31,6 +31,7 @@ OWNER_FIX = os.path.join(OUT, "owner_overrides.json")   # hand-confirmed owner/n
 DESK = os.path.join(OUT, "lead-desk.html")
 YEAR = datetime.now().year
 DRY = False                                         # --dry-run: rank + print, write nothing
+SITE_EMAILS = True                                  # 5bb0: no Maps email -> use the address printed on their site (--no-site-emails = off)
 CONTACT_DAYS = 90                                   # head 12-07: cold-emailed within this many days = off the desk
 FREEMAIL = ("gmail.com", "yahoo.com", "hotmail.com", "aol.com", "outlook.com", "icloud.com", "bellsouth.net", "msn.com", "live.com", "comcast.net", "att.net")
 CHAINS = ("setmore.com", "square.site", "wixsite.com", "linktr.ee", "yellowpages", "mapquest", "servpro", "rotorooter", "mrhandyman", "homeadvisor", "angi.com", "yelp.com", "facebook.com", "wix.com", "godaddysites", "squarespace.com", "weebly.com", "business.site", "mrrooter", "aireserv", "molly maid", "merrymaids", "terminix", "orkin", "statefarm", "allstate", "remax", "kw.com", "coldwellbanker", "century21", "hrblock", "jacksonhewitt")
@@ -354,6 +355,7 @@ def find_owners(rows):
                 fd = db.execute("select file_date from ent where doc=?", (row["sunbiz_doc"],)).fetchone()
                 if fd and fd[0] and len(fd[0]) == 8: row["years"] = YEAR - int(fd[0][-4:])
             row["streets"] = s.get("streets", [])[:1]
+            row["site_emails"] = list(s.get("emails") or []) + list(s.get("other_emails") or [])   # head 1208-145054-5bb0: printed on their pages
             out[L["domain"]] = row
         except Exception as ex: log("owner error %s: %s" % (L["domain"], ex))
     if not DRY: verifier.save()
@@ -552,6 +554,44 @@ def verify_site_leads(final, limit, pinned, save=True):
     return kept
 
 
+# Head 1208-145054-5bb0: 37 of the 1,498 audited leads were dropped as "no email" though 20 of them PRINT an address on
+# their own pages (contact/about), which the owner crawl already reads. The Maps sheet just had no email column for them.
+# Use that printed address. Order: personal-looking on their own domain > role inbox on their own domain > a freemail whose
+# name spells the business (taxprotech7@gmail.com on taxprotechcorp.com). sequence.email_gate still applies in full
+# (role inbox on a neglected site -> call list, MX, bounce history), and bad_email() still rejects designer/font/shared ones.
+JUNK_LOCAL = re.compile(r"(press|example|test|user|name|email|your(name|email)?|wordpress|wp|no-?reply|donotreply|privacy|legal|"
+                        r"abuse|postmaster|webmaster|hostmaster|jobs|careers|hr|resume|recruit\w*|unsubscribe|filler|sample|demo)\d*")
+ROLE_LOCAL_LF = re.compile(r"(info|contact|contactus|office|admin|hello|sales|support|team|mail|frontdesk|front|service|services|"
+                           r"quotes?|reception|appointments?|billing|help|inquir(y|ies)|enquir(y|ies)|marketing|accounting|"
+                           r"orders|customerservice|general|booking|bookings)\d*")
+def clean_email(e):
+    e = html.unescape(urllib.parse.unquote(e or "")).lower()
+    e = re.sub(r"[\u200b-\u200f\ufeff\u2060\\\\]|&quot;|^mailto:", "", e).strip(" .,;:'\"<>()[]")
+    m = re.match(r"[a-z0-9][a-z0-9._%+-]{0,62}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}", e)
+    if not m or not m.group(0).isascii(): return ""
+    e = m.group(0)
+    if e.split(".")[-1] in ("png", "jpg", "jpeg", "gif", "webp", "svg", "css", "js"): return ""
+    return e
+def site_contact_email(domain, site_emails):
+    """(best, all_ok): the business's own address printed on its pages, or ('', [])."""
+    me = domain.lower().removeprefix("www."); lab = re.sub(r"[^a-z0-9]", "", me.split(".")[0])
+    if me.count(".") >= 2 and not re.search(r"\.(co|com|net|org)\.[a-z]{2}$", me): return "", []   # subdomain lead (aribooking.utilitymobileapps.com = an app vendor page): no fallback
+    own, role, free = [], [], []
+    for raw in site_emails or []:
+        e = clean_email(raw)
+        if not e: continue
+        loc, dom = e.split("@", 1)
+        if JUNK_LOCAL.fullmatch(loc): continue
+        dl = re.sub(r"[^a-z0-9]", "", dom.split(".")[0])
+        if dom == me or me.endswith("." + dom) or dom.endswith("." + me) or (dom not in FREEMAIL and len(lab) >= 5 and dl[:5] == lab[:5]):
+            (role if ROLE_LOCAL_LF.fullmatch(loc) else own).append(e)
+        elif dom in FREEMAIL:
+            ll = re.sub(r"[^a-z0-9]", "", loc)
+            if len(lab) >= 5 and len(ll) >= 5 and (ll[:6] == lab[:6] or lab in ll or ll in lab): free.append(e)
+    ok = list(dict.fromkeys(own + role + free))
+    return (ok[0] if ok else ""), ok
+
+
 # ---------- main flows ----------
 def rank(args, only=None):
     P = pool(); sent, desk, previews, bl = exclusions(); pinned = approved_previews()
@@ -581,6 +621,17 @@ def rank(args, only=None):
     rows.sort(key=lambda r: -prelim(r, cache))
     top = rows[: args.deep] if only is None else rows
     top += [r for r in rows[args.deep:] if r["domain"] in pinned] if only is None else []   # OK'd previews always get audited
+    if only is None and getattr(args, "deep_extra", 0):
+        # Head 1208-145054-5bb0: only the top --deep (1500) of ~6,600 eligible sites were ever audited, so a broken site ranked
+        # #1,501 by the cheap pre-score was never seen. Now: every eligible site already in the audit cache is ranked (free),
+        # and each run audits up to --deep-extra MORE uncached ones (pre-score order, chains/junk with pre-score <= 0 skipped).
+        # Same audit, same gates, same verify; the desk still takes the best scores first. Whole pool covered in ~6 runs.
+        seen = {r["domain"] for r in top}; rest = [r for r in rows[args.deep:] if r["domain"] not in seen and prelim(r, cache) > 0]
+        cached = [r for r in rest if r["domain"] in deep_cache and not args.refresh]
+        fresh = [r for r in rest if r["domain"] not in deep_cache][: args.deep_extra]
+        top += cached + fresh
+        log("beyond the top %d: %d already audited + %d new audits this run (%d left for later runs)" % (
+            args.deep, len(cached), len(fresh), sum(1 for r in rest if r["domain"] not in deep_cache) - len(fresh)))
     todo = [r["domain"] for r in top if r["domain"] not in deep_cache or args.refresh]
     log("deep-auditing %d sites (%d cached)" % (len(todo), len(top) - len(todo)))
     def timed(d):
@@ -615,6 +666,9 @@ def rank(args, only=None):
     final = []
     for s, r, dp, parts in pick:
         o = owner_fix(r["domain"], owners.get(r["domain"]))
+        if o and not (r.get("email") or "").strip() and SITE_EMAILS:   # 5bb0: no email in the Maps data -> the one printed on their site
+            best, ok = site_contact_email(r["domain"], o.get("site_emails"))
+            if best: r = dict(r, email=best, other_emails=ok[1:4], email_source="printed on their site (owner crawl)")
         if o: r = resolve(r, dp, o)   # registry name/address join the evidence
         if o:
             hit = touched(ch, r["domain"], r.get("email"), o.get("best_email"))   # owner address can be a freemail we already emailed
@@ -653,12 +707,14 @@ def main():
         s.add_argument("--niche", default="" if name == "rank" else None, dest="niche" if name == "rank" else "niche_filter")
         s.add_argument("--city", default="" if name == "rank" else None, dest="city" if name == "rank" else "city_filter")
         s.add_argument("--owners", action="store_true"); s.add_argument("--refresh", action="store_true")
+        s.add_argument("--deep-extra", type=int, default=800, dest="deep_extra", help="audit up to N more uncached sites beyond --deep each run (5bb0)")
+        s.add_argument("--no-site-emails", action="store_true", help="don't fall back to addresses printed on the site (5bb0)")
         s.add_argument("--reviews", action="store_true", help="open Google Maps place pages for review counts (slow, can be throttled)")
         s.add_argument("--dry-run", action="store_true", help="rank and print, but write nothing (no leads.json, desk or cache saves)")
         s.add_argument("--verify", action="store_true", help="with --dry-run: also browser-verify the picks (verdicts not saved)")
     sub.add_parser("desk"); sub.add_parser("sent").add_argument("domain")
     a = ap.parse_args()
-    global DRY; DRY = bool(getattr(a, "dry_run", False))
+    global DRY, SITE_EMAILS; DRY = bool(getattr(a, "dry_run", False)); SITE_EMAILS = not getattr(a, "no_site_emails", False)
     if a.cmd == "desk":
         build_desk(jload(LEADS, [])); subprocess.run(["open", "-a", "Google Chrome", DESK]); return
     if a.cmd == "sent":
