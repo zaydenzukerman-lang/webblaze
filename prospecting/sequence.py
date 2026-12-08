@@ -30,6 +30,15 @@ DAILY_CAP = 10            # raise to 20 once a business mailing address is in th
 SITE_CAP = 4              # head 12-07 (1207-183608): NEW site-track first emails/day. zayden@webblaze.io is the only inbox.
                           # Ramp +2/day per week ONLY if bounces stay under 2% and no spam blocks. SEO = SEO_SHARE; follow-ups uncapped.
 SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-07 (1207-183608): attorney/law-office leads held off the site track
+
+
+def law_hold(L):
+    """Site track: law lead held? (head 1207-183608). Niche label OR domain/page title, because the Maps niche label misses
+    lawyers (12-08 head 1208-103045-b5c0: taxattorneyfortlauderdale.com was filed as 'tax preparation'). Same check as
+    Cornifer's site_candidates.py refill gate. Returns the reason or ''."""
+    if re.search(SITE_SKIP_NICHE, (L.get("niche") or "").lower()): return "niche says law"
+    if re.search(SITE_SKIP_NICHE, ((L.get("domain") or "") + " | " + (L.get("title") or "")).lower()): return "domain/title says law"
+    return ""
 STEP_DAYS = {1: 3, 2: 7}  # follow-ups: days after step 0
 P = 'style="margin:0 0 14px"'
 from email_v2 import SIG  # headshot signature
@@ -526,7 +535,7 @@ def queue(limit):
     for L in pool:
         if L["domain"] in have or L["domain"] in sent_lf: continue
         if L.get("replied"): continue   # 12-07: desk keeps past repliers for Zayden's personal touch; never a cold email
-        if re.search(SITE_SKIP_NICHE, (L.get("niche") or "").lower()): continue   # head 12-07: law leads held (same as the SEO attorney drop)
+        if law_hold(L): continue   # head 12-07: law leads held (same as the SEO attorney drop); 12-08 b5c0: niche OR domain/title
         sys.path.insert(0, os.path.join(HERE, "seo")); import chain_rules
         if chain_rules.check(L)[0] is False: continue   # head 12-08 (1208-001343-a87e): chains/franchises never get a cold email (both tracks)
         o = L.get("owner") or {}
