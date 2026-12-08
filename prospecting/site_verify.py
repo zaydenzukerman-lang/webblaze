@@ -239,6 +239,56 @@ def browser_read(browser, d, want_phone=False, want_images=False, want_contact=F
     return out
 
 
+MAPS_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+PLACE_JS = """() => {
+  const h1 = document.querySelector('h1'), q = s => document.querySelector(s);
+  const lab = e => e ? (e.getAttribute('aria-label') || e.innerText || '').replace(/^(Address|Phone):\\s*/i, '').trim() : '';
+  return {name: h1 ? h1.innerText.trim() : '', address: lab(q('[data-item-id="address"]')), phone: lab(q('[data-item-id^="phone:tel:"]')),
+          web: Array.from(document.querySelectorAll('a[data-item-id="authority"]')).map(a => a.href),
+          cards: Array.from(document.querySelectorAll('div[role=feed] > div')).map(c => {
+              const a = c.querySelector('a[href*="/maps/place/"]'), w = c.querySelector('a[data-value="Website"]');
+              return a ? {href: a.href, web: w ? w.href : ''} : null; }).filter(Boolean)};
+}"""
+
+
+def _same_site(url, d):
+    h = urllib.parse.urlparse(url or "").netloc.lower().removeprefix("www.")
+    return bool(h) and (h == d or h.endswith("." + d) or d.endswith("." + h))
+
+
+def gbp_lookup(browser, d, name="", city=""):
+    """Head 12-08 (1208-113748-e8be): the site names no place (neatwithknight, roofing-masters) -> read the business's own
+    Google Maps listing. Only a listing whose Website link is this domain counts. Returns {found, name, address, phone, url}."""
+    ctx = browser.new_context(locale="en-US", user_agent=MAPS_UA, viewport={"width": 1400, "height": 900})
+    try:
+        pg = ctx.new_page()
+        for q in [d] + (["%s %s" % (name, city)] if name else []):
+            try:
+                pg.goto("https://www.google.com/maps/search/" + urllib.parse.quote(q.strip()), wait_until="domcontentloaded", timeout=45000)
+                try: pg.click('button[aria-label*="Accept"], form[action*="consent"] button', timeout=2000)
+                except Exception: pass
+                pg.wait_for_timeout(4500); r = pg.evaluate(PLACE_JS)
+                if not any(_same_site(w, d) for w in r["web"]):          # results list: open the card that links to this domain
+                    hit = next((c for c in r["cards"] if _same_site(c["web"], d)), None)
+                    if not hit: continue
+                    pg.goto(hit["href"], wait_until="domcontentloaded", timeout=45000); pg.wait_for_timeout(3500); r = pg.evaluate(PLACE_JS)
+                    if not any(_same_site(w, d) for w in r["web"]): continue
+                return dict(found=True, name=r["name"], address=r["address"], phone=r["phone"], url=pg.url.split("/data=")[0][:200], query=q)
+            except Exception as e: last = str(e).splitlines()[0][:120]
+        return dict(found=False)
+    finally: ctx.close()
+
+
+def gbp_location(g):
+    """Zone from a listing found by gbp_lookup: same reader as the site (address ZIP/'City, FL' + phone area code)."""
+    if not g.get("found"): return dict(zone="unknown", why="no area code, ZIP or town on the site, and no Google listing links to it", evidence={})
+    loc = location(g.get("address", ""), "", g.get("phone", ""))
+    loc["via"] = "Google listing"; loc["gbp"] = {k: g.get(k, "") for k in ("name", "address", "phone", "url")}
+    loc["why"] = "Google listing '%s': %s" % (g.get("name", ""), loc["why"]) if loc["zone"] != "unknown" else \
+                 "no place on the site, and the Google listing '%s' shows no address or phone" % g.get("name", "")
+    return loc
+
+
 def _lf():
     sys.path.insert(0, HERE); import leadfinder
     return leadfinder
@@ -312,9 +362,10 @@ def recheck_problems(lead, br, timer=None):
     return kept, dropped
 
 
-def verify(lead, browser, timer=None):
+def verify(lead, browser, timer=None, gbp="default"):
     """Full check of one SITE lead. verdict: pass (send), call (site down: call list), hold (keep out of sends), drop."""
     d = lead["domain"].lower().removeprefix("www.")
+    if gbp == "default": gbp = gbp_lookup if browser is not None else None     # tests pass browser=None: no Maps
     kinds = {p[0] for p in lead.get("problems") or []}
     br = browser_read(browser, d, want_phone="mobile" in kinds, want_images="brokenimg" in kinds, want_placeholder="placeholder" in kinds)
     if not br.get("loaded") and "ERR_NAME_NOT_RESOLVED" in (br.get("error") or "") and "down" not in kinds:   # drbradkern.net: domain gone (NXDOMAIN) = site down
@@ -335,6 +386,9 @@ def verify(lead, browser, timer=None):
             h, _, _ = _lf().fetch_bounded("https://" + d)
             loc = location(re.sub(r"\s+", " ", _lf().html.unescape(_lf().STRIP.sub(" ", h))), h, lead.get("phone", "")); loc["via"] = "plain HTTP (browser bot check)"
         except Exception: pass
+    if loc["zone"] == "unknown" and gbp is not None:     # e8be: nothing on the site -> the business's own Google listing decides
+        try: loc = gbp_location(gbp(browser, d, lead.get("name", ""), lead.get("city", "")))
+        except Exception as e: loc = dict(loc, why=loc["why"] + " (Google listing check failed: %s)" % str(e)[:80])
     kept, dropped = recheck_problems(lead, br, timer=timer)
     res = dict(domain=d, checked=time.strftime("%F %T"), loaded=br.get("loaded", False), blocked=br.get("blocked", False),
                status=br.get("status"), location=loc, problems=kept, dropped_problems=dropped)

@@ -78,4 +78,17 @@ check("verdict drop (not reproduced)", verdict(dict(problems=[["brokenimg", 4, "
 check("verdict call (down)", verdict(dict(problems=[["down", 10, "x"]], phone="(954) 288-3729"), dict(loaded=False, error="ERR_NAME_NOT_RESOLVED")), "call")
 check("verdict retry (no load, not down)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(loaded=False, error="Timeout")), "hold")
 
+# ---- 5. no place on the site -> the Google listing decides (head 1208-113748-e8be) ----
+sv_text = dict(text="Contact us  © 2018")
+def verdict_g2(listing):
+    real = sv.browser_read; sv.browser_read = fake_read(sv_text)
+    try: return sv.verify(dict(domain="x.com", problems=[["outdated", 6, "2018"]]), browser=None, gbp=lambda b, d, n, c: listing)
+    finally: sv.browser_read = real
+check("gbp: 305 phone = pass", verdict_g2(dict(found=True, name="Neat with Knight", address="", phone="(305) 502-6391"))["verdict"], "pass")                       # neatwithknight
+check("gbp: Boca address = pass", verdict_g2(dict(found=True, name="Roofing Masters", address="3198 N Federal Hwy, Boca Raton, FL 33431", phone="(561) 589-6386"))["verdict"], "pass")
+check("gbp: Tampa listing = hold", verdict_g2(dict(found=True, name="X", address="1 Main St, Tampa, FL 33602", phone="(813) 555-0100"))["verdict"], "hold")
+check("gbp: Texas listing = drop", verdict_g2(dict(found=True, name="X", address="1 Main St, Houston, TX 77001", phone="(281) 607-6820"))["verdict"], "drop")
+check("gbp: no listing = hold", verdict_g2(dict(found=False))["verdict"], "hold")
+check("gbp: why names the listing", verdict_g2(dict(found=True, name="Roofing Masters", address="", phone="(561) 589-6386"))["why"].startswith("Google listing 'Roofing Masters'"), True)
+
 print("FAIL:\n  " + "\n  ".join(bad) if bad else "OK: %d location cases + slow/claim/verdict checks" % len(LOC)); sys.exit(1 if bad else 0)
