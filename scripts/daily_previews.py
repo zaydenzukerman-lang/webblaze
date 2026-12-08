@@ -148,6 +148,7 @@ def verify(m, wait_live=0):
 
 def queue_webdev(text):
     env = {k: v for k, v in os.environ.items() if k != "AGENT_KEY"}   # script -> arrives from "head" (automated)
+    env["TEAM_JOB"] = "daily-previews"   # head-approved standing job: team.py uses the pre-approved header, not the "get head's word" one
     r = subprocess.run([PY, TEAM, "ask", "webdev", text], capture_output=True, text=True, env=env)
     log("queue webdev: %s" % (r.stdout.strip() or r.stderr.strip()))
     return r.returncode == 0
