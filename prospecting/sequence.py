@@ -303,6 +303,46 @@ def hold_instantly_dupes(db):
     return n
 
 
+# 12-07 (Hermes wb-7): site-track bounce rate 16% (23/146) vs ~2% norm, and webblaze.io is the ONLY sending domain.
+# Abandoned site -> abandoned inbox: footer (c) <=2019 bounced 16/70 (23%), 'did not load' too. Those leads go to a call
+# list instead (sequence/call_list.json). On past sends this rule catches 18 of 23 site bounces and 0 human replies.
+STALE_YEAR = 2019
+CALL_LIST = os.path.join(DIR, "call_list.json")
+def site_stale(L):
+    """Reason string if this site-track lead's site is too dead to trust its inbox, else ''."""
+    for k, _, e in L.get("problems", []):
+        if k == "down": return "site did not load"
+        if k == "outdated":
+            m = re.search(r"\b(19\d\d|20\d\d)\b", e or "")
+            if m and int(m.group(1)) <= STALE_YEAR: return "footer copyright %s" % m.group(1)
+    return ""
+def to_call_list(L, why):
+    cl = jload(CALL_LIST, [])
+    if any(c["domain"] == L["domain"] for c in cl): return
+    o = L.get("owner") or {}
+    cl.append(dict(domain=L["domain"], business=L.get("name") or o.get("sunbiz_name") or L["domain"], phone=L.get("phone", ""),
+                   owner=(o.get("owner_first", "") + " " + o.get("owner_last", "")).strip(), niche=L.get("niche", ""), city=L.get("city", ""),
+                   reason=why, problems=[e for _, _, e in L.get("problems", [])], added=now()))
+    jsave(CALL_LIST, cl)
+
+_MX = {}
+def mx_ok(addr):
+    """12-07 (Hermes wb-7): pre-send MX lookup. False = the recipient domain can't take mail (NXDOMAIN, no MX record,
+    null MX, dead nameservers). Would have stopped qualitycloset x2 + josephlawoffices. Timeouts fail OPEN (logged)."""
+    d = (addr or "").split("@")[-1].strip().lower()
+    if not d or d in _FREE_ALL: return bool(d)
+    if d in _MX: return _MX[d]
+    import dns.resolver, dns.exception
+    try:
+        ans = dns.resolver.resolve(d, "MX", lifetime=8)
+        ok = any(str(r.exchange).strip(".") for r in ans)          # RFC 7505 null MX ('0 .') = no mail
+    except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer, dns.resolver.NoNameservers): ok = False
+    except dns.exception.DNSException as e: log("MX lookup inconclusive for %s (%s) -> allowed" % (d, type(e).__name__)); ok = True
+    _MX[d] = ok
+    if not ok: log("NO MX: %s" % d)
+    return ok
+
+
 def pick_to(o, L):
     """Recipient for a personal email from zayden@webblaze.io. Guessed addresses (first@domain) bounced ~20%
     (Oct 21-28: 10 bounces) and bounces hurt webblaze.io itself, so: an owner email FOUND on their site wins,
@@ -335,6 +375,12 @@ def queue(limit):
         if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
+        why = site_stale(L)                                                    # 12-07 Hermes wb-7: dead site -> dead inbox -> call, don't email
+        if why: to_call_list(L, why); log("STALE SITE -> call list %s (%s)" % (L["domain"], why)); continue
+        if fb and not mx_ok(fb): fb = ""
+        if not mx_ok(to):
+            if not fb: continue
+            to, fb = fb, ""
         # Business name: the Google Maps listing name first (what the owner calls it), registry name second.
         # Never a name scraped off the site (pgtcpa.com came back as "Intuit Inc." from a QuickBooks badge).
         label = re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0])
@@ -353,6 +399,10 @@ def queue(limit):
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
         o = L.get("owner") or {}; to, fb = pick_to(o, L)
         if not to: continue
+        if fb and not mx_ok(fb): fb = ""                                       # 12-07 Hermes wb-7: pre-send MX check (SEO track too)
+        if not mx_ok(to):
+            if not fb: continue
+            to, fb = fb, ""
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
         import seo_instantly
@@ -580,7 +630,7 @@ def check(db=None, save=True):
                 t = body_text(fetch_full(box, u)).lower()
                 if x["to"].lower() in t and x["status"] != "bounced":
                     events.append(("bounce", x, x["to"] + ("" if box == "INBOX" or box.endswith("All Mail") else " [found in %s]" % box)))
-                    if x["fallback"]:
+                    if x["fallback"] and mx_ok(x["fallback"]):
                         x["notes"] = "bounced %s -> resend to %s" % (x["to"], x["fallback"]); x["to"], x["fallback"] = x["fallback"], ""
                         x["steps"] = []; x["status"] = "approved"      # resend step 0 to the business inbox
                     else: x["status"] = "bounced"
