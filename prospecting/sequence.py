@@ -424,7 +424,10 @@ _PAGE, _RAW = {}, {}
 # 12-08 wb-2: pinellasinsurancesolutions.com was due a 'security warning' email, but its "site" is the host's default page
 # (meta refresh to /cgi-sys/defaultwebpage.cgi): no website at all -> same as 'did not load' -> call list, not email.
 PARKED_RE = re.compile(r"defaultwebpage\.cgi|suspendedpage\.cgi|future home of something quite cool|this domain (?:is|has been) parked|"
-                       r"domain (?:is|may be) for sale|buy this domain|account has been suspended|<title>\s*index of /", re.I)
+                       r"domain (?:is|may be) for sale|buy this domain|account has been suspended|<title>\s*index of /|"
+                       # 12-08 (head 1208-180659-9a1a, Hermes wb-6): shieldrichardsonlaw.com = 183-byte Network Solutions parked
+                       # <frameset> -> searchvity.com/?dn=..., and the SEO opener said 'Your website looks great'.
+                       r"searchvity|<frameset", re.I)
 def site_parked(L):
     """Reason if the lead's homepage (live read) is a hosting default/parked/suspended page, else ''. Fetch fail = ''."""
     url = L.get("website") or "https://" + L["domain"]
@@ -546,6 +549,18 @@ def site_stale(L):
             m = re.search(r"\b(19\d\d|20\d\d)\b", e or "")
             if m and int(m.group(1)) <= STALE_YEAR: return "footer copyright %s" % m.group(1)
     return ""
+def seo_parked_drop(L, pk):
+    """SEO lead whose homepage is parked: out of the SEO pool for good (seo/niche_dropped.json, rule 'parked site') and onto
+    the call list as a website prospect (they need a site, not Maps work)."""
+    global _ND
+    nd = jload(NICHE_DROPPED, [])
+    if not any(_host((e.get("lead") or {}).get("domain")) == _host(L["domain"]) for e in nd):
+        nd.append(dict(when=now().replace("T", " "), by="sequence.queue (head 1208-180659-9a1a)", rule="parked site",
+                       why=pk + ": the SEO opener 'Your website looks great' would be false; website prospect -> call list",
+                       pool="seo/leads.json", lead=L))
+        jsave(NICHE_DROPPED, nd); _ND = None
+    to_call_list(dict(L, name=L.get("maps_name") or L.get("name")), "parked site (%s), needs a website" % pk)
+    log("PARKED SITE -> niche_dropped + call list %s (%s)" % (L["domain"], pk))
 def to_call_list(L, why):
     cl = jload(CALL_LIST, [])
     if any(c["domain"] == L["domain"] for c in cl): return
@@ -764,6 +779,9 @@ def queue(limit):
             log("BAD EMAIL skip %s -> %s (%s)" % (L["domain"], to, dz))
             if not fb or not seo_instantly.ok_lead(L, fb): continue
             to, fb = fb, ""
+        pk = site_parked(L)   # 12-08 (head 1208-180659-9a1a): parked homepage = 'Your website looks great' is false. Checks the lead's
+        if pk:                # website/domain only, NEVER the email domain (doraladvisors.com is a parked MAIL domain; site is fine).
+            seo_parked_drop(L, pk); continue
         if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
         if fb and fb.strip().lower() in used_to: fb = ""
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
