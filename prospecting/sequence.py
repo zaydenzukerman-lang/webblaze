@@ -5,7 +5,7 @@ Personal-email sequencer: owner-named, problem-proven emails from zayden@webblaz
   python3 sequence.py queue [--limit 10]      pull top LeadFinder leads not yet in the sequence -> drafts -> sequence/approve.html
   python3 sequence.py approve [--skip a.com,b.com]   approve everything queued (minus skips)
   python3 sequence.py send [--dry-run]         send what is due: step 0 (approved), step 1 (+3 days), step 2 (+7 days); stops on reply/booking
-  python3 sequence.py check                    scan Gmail for replies, bookings, bounces (bounce -> lead marked bounced, never re-pitched; >3%/day -> sequence/PAUSED)
+  python3 sequence.py check                    scan Gmail for replies, bookings, bounces (bounce -> lead marked bounced, never re-pitched; 2+ bounces in a day or >3% over 7 days w/ 30+ sends -> sequence/PAUSED)
   python3 sequence.py status                   one-screen summary
   python3 sequence.py test <email>             send step 0 for the first queued lead to <email> (to see it)
 
@@ -33,12 +33,20 @@ SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-0
 
 # head 12-08 (1208-142502-6917): sending was paused 12-08 for 4 bounces in a week (6.6%). Restart at HALF volume for the
 # first 3 send days, then normal caps. During half volume DAILY_CAP counts EVERY email (follow-ups first), not just new
-# ones, so the whole day really is half (last week ~10/day). Auto-pause: any send day from RESTART_DAY on with bounces
-# over BOUNCE_PAUSE_PCT -> sequence/PAUSED is written and every run stops until a person deletes it.
+# ones, so the whole day really is half (last week ~10/day).
+# Auto-pause (head 12-08 1208-144239-9ddc; a %/day rule tripped on noise: 1 bounce in 5 = 20%): pause when ONE send day
+# has >= BOUNCE_PAUSE_DAY bounces, OR the rolling BOUNCE_WINDOW_DAYS window has >= BOUNCE_MIN_SENDS sends and a bounce
+# rate over BOUNCE_PAUSE_PCT. Only send days from RESTART_DAY on count. Pausing writes sequence/PAUSED; every run stops
+# until a person deletes it. Each trigger is logged in sequence/pause_log.json so deleting PAUSED doesn't re-trip on
+# the same bounces -- only a NEW bounce can pause again.
 RESTART_DAY = "2026-12-09"
 HALF_UNTIL = "2026-12-11"         # Wed 12-09, Thu 12-10, Fri 12-11 at half caps; Mon 12-14 back to SITE_CAP/SEO_SHARE/DAILY_CAP
-BOUNCE_PAUSE_PCT = 3.0
+BOUNCE_PAUSE_DAY = 2              # bounces on one send day
+BOUNCE_PAUSE_PCT = 3.0            # rolling-window bounce rate...
+BOUNCE_MIN_SENDS = 30             # ...only once the window has this many sends
+BOUNCE_WINDOW_DAYS = 7
 PAUSE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "PAUSED")
+PAUSE_LOG = os.path.join(os.path.dirname(PAUSE_FILE), "pause_log.json")
 def caps(day=None):
     """(site_cap, seo_share, daily_cap, cap_followups) for `day` (YYYY-MM-DD, default today)."""
     day = day or time.strftime("%Y-%m-%d")
@@ -1033,22 +1041,44 @@ def day_bounce_rates(db, since=RESTART_DAY):
             if d >= since: out.setdefault(d, [0, 0])[1] += 1
     return {d: tuple(v) for d, v in sorted(out.items())}
 
+def pause_reason(db, today=None, handled=()):
+    """9ddc rule, no side effects. Returns (key, reason) for the first trigger not in `handled`, else ("", "").
+    Day rule: a send day (>= RESTART_DAY) with >= BOUNCE_PAUSE_DAY bounces. Window rule: the last BOUNCE_WINDOW_DAYS
+    calendar days (ending `today`, never before RESTART_DAY) have >= BOUNCE_MIN_SENDS sends and > BOUNCE_PAUSE_PCT bounced.
+    Keys name the evidence (day / window bounce count + last bounce day) so a resumed pause only re-trips on a new bounce."""
+    today = today or time.strftime("%Y-%m-%d")
+    rates = day_bounce_rates(db)
+    for d, (n, b) in rates.items():
+        key = "day:%s:%d" % (d, b)
+        if b >= BOUNCE_PAUSE_DAY and key not in handled:
+            return key, "%s: %d bounces in one day (%d emails sent; limit %d bounces/day)" % (d, b, n, BOUNCE_PAUSE_DAY)
+    start = max(RESTART_DAY, (datetime.strptime(today, "%Y-%m-%d") - timedelta(days=BOUNCE_WINDOW_DAYS - 1)).strftime("%Y-%m-%d"))
+    win = [(d, n, b) for d, (n, b) in rates.items() if start <= d <= today]
+    n = sum(w[1] for w in win); b = sum(w[2] for w in win)
+    if n >= BOUNCE_MIN_SENDS and 100.0 * b / n > BOUNCE_PAUSE_PCT:
+        key = "window:%d:%s" % (b, max(w[0] for w in win if w[2]))
+        if key not in handled:
+            return key, "%s..%s: %d bounce%s out of %d emails = %.1f%% (limit %.0f%% once %d+ sent in %d days)" % (
+                start, today, b, "" if b == 1 else "s", n, 100.0 * b / n, BOUNCE_PAUSE_PCT, BOUNCE_MIN_SENDS, BOUNCE_WINDOW_DAYS)
+    return "", ""
+
 def bounce_pause(db):
-    """6917 auto-pause: a send day with bounces over BOUNCE_PAUSE_PCT -> write PAUSE_FILE, alert head. Returns reason or ''."""
-    for d, (n, b) in day_bounce_rates(db).items():
-        if n and 100.0 * b / n > BOUNCE_PAUSE_PCT:
-            why = "%s: %d bounce%s out of %d emails = %.0f%% (limit %.0f%%)" % (d, b, "" if b == 1 else "s", n, 100.0 * b / n, BOUNCE_PAUSE_PCT)
-            open(PAUSE_FILE, "w").write("AUTO-PAUSED %s\n%s\nDelete this file to resume sending.\n" % (now(), why))
-            log("AUTO-PAUSE: " + why)
-            try:
-                env = {k: v for k, v in os.environ.items() if k != "AGENT_KEY"}
-                subprocess.Popen(["/opt/homebrew/bin/python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "email",
-                                  "Cold sequencer AUTO-PAUSED (bounce guard, head 6917): %s. File: prospecting/sequence/PAUSED. "
-                                  "Check which addresses bounced (sequence/leads.json 'bounces'), suppress them, find the cause, "
-                                  "report to head before deleting PAUSED." % why], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception as e: log("auto-pause alert failed: %s" % e)
-            return why
-    return ""
+    """6917/9ddc auto-pause: pause_reason() trips -> write PAUSE_FILE, log the trigger, alert. Returns reason or ''."""
+    try: plog = json.load(open(PAUSE_LOG))
+    except Exception: plog = []
+    key, why = pause_reason(db, handled={p.get("key") for p in plog})
+    if not key: return ""
+    open(PAUSE_FILE, "w").write("AUTO-PAUSED %s\n%s\nDelete this file to resume sending (this trigger won't fire again; a new bounce can).\n" % (now(), why))
+    plog.append(dict(key=key, why=why, at=now())); json.dump(plog, open(PAUSE_LOG, "w"), indent=1)
+    log("AUTO-PAUSE: " + why)
+    try:
+        env = {k: v for k, v in os.environ.items() if k != "AGENT_KEY"}
+        subprocess.Popen(["/opt/homebrew/bin/python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "email",
+                          "Cold sequencer AUTO-PAUSED (bounce guard, head 6917/9ddc): %s. File: prospecting/sequence/PAUSED. "
+                          "Check which addresses bounced (sequence/leads.json 'bounces'), suppress them, find the cause, "
+                          "report to head before deleting PAUSED." % why], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e: log("auto-pause alert failed: %s" % e)
+    return why
 
 def hold_gate(db):
     """6917 pre-send: approved first emails and due follow-ups through email_gate. First email fails -> 'held'
@@ -1072,7 +1102,7 @@ def send(dry):
         log("PAUSED (%s) -> nothing sent" % open(PAUSE_FILE).read().splitlines()[1:2]); print(open(PAUSE_FILE).read()); return
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
     bounced_index(db)                                            # 6917: fresh bounce memory for email_gate
-    if bounce_pause(db): return                                   # 6917: yesterday's bounces over 3% -> stop before sending more
+    if bounce_pause(db): return                                   # 9ddc: 2+ bounces in a day / >3% over 7 days (30+ sends) -> stop
     site_cap, seo_share, daily_cap, cap_fu = caps()
     if hold_gate(db) and not dry: jsave(DB, db)                  # 6917: address gate on everything already queued
     if hold_optouts(db) and not dry: jsave(DB, db)              # 12-07 do-not-email gate, runs whether or not Instantly's API works
