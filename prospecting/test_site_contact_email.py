@@ -10,6 +10,9 @@ def test_freemail_unrelated_refused(): assert t("justechit.com", ["someguy@gmail
 def test_template_and_vendor_refused(): assert t("abc.com", ["press@abc.com", "contact@wpthemego.com", "team@serpnames.com"]) == ""
 def test_subdomain_lead_refused(): assert t("aribooking.utilitymobileapps.com", ["contact@utilitymobileapps.com"]) == ""
 def test_image_name_refused(): assert t("a.com", ["logo@2x.png"]) == ""
+def test_reversed_antispam(): assert t("browardmedicalandrehab.com", ["moc.baherdnalacidemdraworb@kramrd"]) == "drmark@browardmedicalandrehab.com"   # be31
+def test_normal_not_reversed(): assert LF.clean_email("ted.smith@x.com") == "ted.smith@x.com"
+def test_placeholder_not_theirs(): assert not LF.email_is_theirs("acmeplumbing.com", "team@keen.io") and LF.email_is_theirs("acmeplumbing.com", "joe@acmeplumbingfl.com") and LF.email_is_theirs("x.com", "a@gmail.com")
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"): f(); print("ok", k)

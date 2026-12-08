@@ -5,6 +5,8 @@ SEO track: businesses with a GOOD website that aren't getting found. Pitch = Goo
   python3 seofinder.py run [--groups 12] [--owners]   pick niche+city groups -> one Google Maps search each -> where every business ranks
                                                        -> keep good-site businesses NOT in the top 3 -> top-3 competitor names + review counts
                                                        -> (optional) owner names/emails -> seo/leads.json + seo/desk.html
+  python3 seofinder.py rematch [--dry-run] [--out f]  match pool businesses added after their group was searched against the saved
+                                                       search (no new searches); rank is re-pulled live before sending
   python3 seofinder.py desk
 
 Proof is exact and checkable: "when I searched '<niche> <city>' on Google Maps you came up #N, below A, B and C".
@@ -122,7 +124,7 @@ def far(maps_url, city):
     return d["geo_ok"] is False and d["geo_dist_km"] is not None
 
 
-def geo_check(recs):
+def geo_check(recs, save=True):
     """City-match gate (Cornifer 12-07, MAPS-WINNING-EMAIL-SPEC.md s7): open each lead's own place page (one headless
     browser), read the address (+ its review count), store the geo_* fields. Leads that fail are NOT saved to
     leads.json (so a later search of their real town can find them properly); they're logged to seo/geo_dropped.json."""
@@ -151,7 +153,7 @@ def geo_check(recs):
         finally:
             try: b.close()
             except Exception: pass
-    if drop:
+    if drop and save:
         old = lf.jload(GEO_DROPPED, []); lf.jsave(GEO_DROPPED, old + [dict(domain=r["domain"], name=r.get("name"), query=r["query"], city=r["city"],
                  email=r.get("email"), searched=r.get("searched"), **{k: v for k, v in r.items() if k.startswith("geo_")}) for r in drop])
     lf.log("city-match gate: %d of %d new leads pass, %d dropped (wrong town) -> %s" % (len(keep), len(recs), len(drop), GEO_DROPPED))
@@ -270,6 +272,58 @@ def run(a):
     lf.log("new SEO leads: %d (total %d) -> %s" % (len(new), len(found), DESK))
 
 
+def rematch(a):
+    """head 1208-151949-be31: pool businesses added AFTER their niche+city group was searched were never matched against
+    that saved search (groups_done skips the group forever), so modern-site leads with a real Maps rank problem never
+    reached the Maps pitch. This matches them against seo/maps_cache.json (no new searches), with run()'s exact rules:
+    #4-#20 in their OWN '<niche> <city>' search, 2+ top-3 competitors, not 16 km+ away, city-match gate (geo_check),
+    chain gate. Good site = seofinder's good_site OR leadfinder's deep audit says modern. The cached rank is old, so every
+    lead is flagged rank_recheck: sequence.py re-pulls the rank live the same day before any number goes into an email.
+    --dry-run: nothing written (geo/owner/site caches may still fill)."""
+    P = lf.pool(); acache = site_audit.load_cache(); deep = lf.jload(lf.DEEP, {}); cache = lf.jload(MAPS, {})
+    sent, desk_, previews, bl = lf.exclusions(); found = lf.jload(LEADS, []); have = {x["domain"] for x in found}
+    have |= {x["lead"]["domain"] for x in lf.jload(os.path.join(OUT, "niche_dropped.json"), []) if x.get("lead", {}).get("domain")}
+    have |= {x["domain"] for x in lf.jload(GEO_DROPPED, []) if x.get("domain")}          # failed the city check before: no retry
+    stat = collections.Counter(); new = []
+    for d, r in P.items():
+        if d in have or d in sent or d in bl or d in desk_ or any(c in d for c in lf.CHAINS): continue
+        if lf.tier(r.get("niche")) < 4 or not (r.get("niche") and r.get("city")): continue
+        if not (good_site(acache.get(d, {})) or (deep.get(d) or {}).get("modern") is True): stat["site not checked good/modern"] += 1; continue
+        q = "%s %s" % (r["niche"], r["city"].replace(" FL", ", FL")); c = cache.get(q)
+        if not c: stat["own search never run"] += 1; continue
+        res = c.get("results") or []
+        hit = next((x for x in res if x["domain"] and (x["domain"] == d or x["domain"].endswith("." + d))), None)
+        if not hit: stat["not shown in own search (no claim)"] += 1; continue
+        if hit["pos"] <= 3: stat["already top 3"] += 1; continue
+        if hit["pos"] > MAX_POS: stat["#21+ (no claim)"] += 1; continue
+        comps = [x for x in res if x["pos"] <= 3 and x["domain"] != d][:3]
+        if len(comps) < 2: stat["<2 competitors"] += 1; continue
+        if far(hit.get("maps"), r["city"]): stat["pin 16 km+ from town"] += 1; continue
+        if chain_rules.check(dict(r, domain=d), site=False)[0] is False: stat["chain"] += 1; continue
+        new.append(dict(r, query=q, searched=c.get("when", ""), pos=hit["pos"], shown=len(res), rank_method=c.get("rank_method", "nocoord"),
+                        pos_nocoord=hit.get("pos_nocoord"), place_id=hit.get("place_id"), my_maps=hit.get("maps", ""), maps_name=hit.get("name", ""),
+                        gbp_category=hit.get("gbp_category"), competitors=comps, source_note="rematch be31",
+                        rank_recheck="cached rank from %s (rematch); re-pull the Maps rank right before any number goes into an email" % c.get("when", "?")))
+        have.add(d)
+    for k, v in stat.most_common(): lf.log("  rematch skip: %4d %s" % (v, k))
+    lf.log("rematch: %d pool businesses are #4-#%d in their own saved Maps search" % (len(new), MAX_POS))
+    if new: new = geo_check(new, save=not a.dry_run)
+    if new:
+        owners = lf.find_owners(new)
+        for rec in new:
+            o = owners.get(rec["domain"]); rec["owner"] = o
+            if o and not lf.email_is_theirs(rec["domain"], rec.get("email")):   # no usable Maps email: use the address printed on their own site (5bb0 rule)
+                best, ok = lf.site_contact_email(rec["domain"], o.get("site_emails"))
+                if best: rec.update(email=best, email_source="printed on their site (owner crawl)")
+            o = o or {}
+            rec["score"] = lf.tier(rec.get("niche")) * 2 + (4 if rec["pos"] > 10 else 2) + (5 if o.get("owner_first") else 0) + (4 if (o.get("email_basis") or "").startswith("found-on-site") else 0)
+    if a.out: json.dump(new, open(a.out, "w"), indent=1)
+    if a.dry_run:
+        lf.log("DRY RUN: %d rematched leads NOT written to %s%s" % (len(new), LEADS, (" (saved to %s)" % a.out) if a.out else "")); return new
+    found = sorted(found + new, key=pool_order); lf.jsave(LEADS, found); build_desk(found)
+    lf.log("rematch: added %d leads (total %d) -> %s" % (len(new), len(found), LEADS)); return new
+
+
 def rank_text(rec):
     return ("#%d" % rec["pos"]) if rec.get("pos") else "not in the top %d" % rec.get("shown", 20)
 
@@ -288,7 +342,9 @@ table{{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;ov
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd")
     r = sub.add_parser("run"); r.add_argument("--groups", type=int, default=12); r.add_argument("--owners", action="store_true"); r.add_argument("--reviews", action="store_true")
+    m = sub.add_parser("rematch"); m.add_argument("--dry-run", action="store_true", dest="dry_run"); m.add_argument("--out", default="")
     sub.add_parser("desk"); a = ap.parse_args()
-    if a.cmd == "run": run(a)  # hourly from launchd: no tab
+    if a.cmd == "run": run(a)
+    elif a.cmd == "rematch": rematch(a)   # head 1208-151949-be31  # hourly from launchd: no tab
     elif a.cmd == "desk": build_desk(lf.jload(LEADS, [])); subprocess.run(["open", "-a", "Google Chrome", DESK])
     else: print(__doc__)

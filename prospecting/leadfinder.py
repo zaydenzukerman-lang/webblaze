@@ -567,11 +567,19 @@ ROLE_LOCAL_LF = re.compile(r"(info|contact|contactus|office|admin|hello|sales|su
 def clean_email(e):
     e = html.unescape(urllib.parse.unquote(e or "")).lower()
     e = re.sub(r"[\u200b-\u200f\ufeff\u2060\\\\]|&quot;|^mailto:", "", e).strip(" .,;:'\"<>()[]")
+    if re.match(r"(moc|ten|gro|ude|vog)\.[a-z0-9.-]+@[a-z0-9._%+-]+$", e): e = e[::-1]   # be31: anti-spam reversed text (CSS rtl) 'moc.x@ofni'
     m = re.match(r"[a-z0-9][a-z0-9._%+-]{0,62}@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}", e)
     if not m or not m.group(0).isascii(): return ""
     e = m.group(0)
     if e.split(".")[-1] in ("png", "jpg", "jpeg", "gif", "webp", "svg", "css", "js"): return ""
     return e
+def email_is_theirs(domain, e):
+    """be31: same rule as sequence.pick_to's ours(): a freemail, or the address domain starts like the business domain.
+    Pool rows often carry a template/placeholder address (team@keen.io on 180 domains, usuario@dominio.com)."""
+    e = (e or "").strip().lower()
+    if "@" not in e: return False
+    d = e.split("@")[-1]; lab = re.sub(r"[^a-z0-9]", "", domain.lower().removeprefix("www.").split(".")[0]); dl = re.sub(r"[^a-z0-9]", "", d.split(".")[0])
+    return d in FREEMAIL or dl[:5] == lab[:5]
 def site_contact_email(domain, site_emails):
     """(best, all_ok): the business's own address printed on its pages, or ('', [])."""
     me = domain.lower().removeprefix("www."); lab = re.sub(r"[^a-z0-9]", "", me.split(".")[0])
@@ -666,7 +674,7 @@ def rank(args, only=None):
     final = []
     for s, r, dp, parts in pick:
         o = owner_fix(r["domain"], owners.get(r["domain"]))
-        if o and not (r.get("email") or "").strip() and SITE_EMAILS:   # 5bb0: no email in the Maps data -> the one printed on their site
+        if o and SITE_EMAILS and not email_is_theirs(r["domain"], r.get("email")):   # be31: also when the Maps email is someone else's (placeholder)   # 5bb0: no email in the Maps data -> the one printed on their site
             best, ok = site_contact_email(r["domain"], o.get("site_emails"))
             if best: r = dict(r, email=best, other_emails=ok[1:4], email_source="printed on their site (owner crawl)")
         if o: r = resolve(r, dp, o)   # registry name/address join the evidence
