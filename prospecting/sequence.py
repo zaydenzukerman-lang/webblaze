@@ -75,7 +75,10 @@ def problem_lines(L):
     elif "brokenimg" in kinds:
         subj, line = "Broken images on %s" % d, "I was on %s and noticed some of the images don't load (%s)." % (d, kinds["brokenimg"][:60])
     elif "title" in kinds:
-        subj, line = "Your website's title in Google", "I was on %s and noticed the page title Google shows is %s, instead of your business name." % (d, kinds["title"].split("is", 1)[-1].strip())
+        if "no <title>" in kinds["title"]:   # 12-08 wb-2: printed "the page title Google shows is page has no <title>"
+            subj, line = "Your website's title in Google", "I was on %s and noticed your homepage has no page title, so Google has to guess what to show for you in search results instead of your business name." % d
+        else:
+            subj, line = "Your website's title in Google", "I was on %s and noticed the page title Google shows is %s, instead of your business name." % (d, kinds["title"].split(" is ", 1)[-1].strip())
     elif "slow" in kinds:
         subj, line = "%s took a while to load" % d, "I pulled up %s and it %s. Most people give up on a site after about 3 seconds." % (d, kinds["slow"])
     else:
@@ -338,6 +341,116 @@ def hold_instantly_dupes(db):
             log("INSTANTLY DUPE held %s (%s)" % (x["domain"], why))
     return n
 
+# 12-08 (wb-2): cesarhurtadodds.com's only on-site email was its WEB DESIGNER's ("Project carried out by SAI GROUP ...
+# Email: saigroupfl@gmail.com"), so the site track was about to pitch a rival web shop about its own client's site.
+# Live homepage read: an address that sits in a designer/agency credit is never the business's. Fetch fail = no verdict.
+CREDIT_RE = re.compile(r"(carried out|designed|developed|built|created|made|crafted|maintained|managed|hosted|powered|"
+                       r"website|web design|site|seo|marketing)\s+(?:by|:)", re.I)
+_PAGE, _RAW = {}, {}
+# 12-08 wb-2: pinellasinsurancesolutions.com was due a 'security warning' email, but its "site" is the host's default page
+# (meta refresh to /cgi-sys/defaultwebpage.cgi): no website at all -> same as 'did not load' -> call list, not email.
+PARKED_RE = re.compile(r"defaultwebpage\.cgi|suspendedpage\.cgi|future home of something quite cool|this domain (?:is|has been) parked|"
+                       r"domain (?:is|may be) for sale|buy this domain|account has been suspended|<title>\s*index of /", re.I)
+def site_parked(L):
+    """Reason if the lead's homepage (live read) is a hosting default/parked/suspended page, else ''. Fetch fail = ''."""
+    url = L.get("website") or "https://" + L["domain"]
+    designer_email(L, "probe@invalid")            # fills the page cache
+    m = PARKED_RE.search(_RAW.get(url, "")[:20000])
+    return ("homepage is a hosting placeholder (%s)" % m.group(0)[:40]) if m else ""
+def designer_email(L, addr):
+    """Reason string if `addr` appears on the lead's homepage inside a web-designer/agency credit, else ''."""
+    a = (addr or "").strip().lower()
+    url = L.get("website") or "https://" + L["domain"]
+    if url not in _PAGE:
+        import urllib.request
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36"})
+            resp = urllib.request.urlopen(req, timeout=25, context=__import__("ssl")._create_unverified_context())
+            raw = resp.read(8_000_000).decode("utf-8", "ignore")
+            _RAW[url] = "<!-- final-url: %s -->\n" % resp.geturl() + raw      # an HTTP redirect to defaultwebpage.cgi counts too
+            _PAGE[url] = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", raw)))).lower()
+        except Exception as e:
+            log("DESIGNER CHECK fetch failed %s (%s): no verdict" % (L["domain"], str(e)[:60])); _PAGE[url] = ""
+    t = _PAGE[url]
+    if "@" not in a or a == "probe@invalid": return ""
+    for m in re.finditer(re.escape(a), t):
+        ctx = t[max(0, m.start() - 250):m.start()]
+        c = list(CREDIT_RE.finditer(ctx))
+        if c: return "on-site credit '%s'" % ctx[c[-1].start():][:70].strip()
+    if a not in t:   # 12-08 (head 1208-060500-31d5): only in page code (inline CSS/@font-face license comment), never shown to visitors
+        raw = _RAW.get(url, "").lower()
+        for m in re.finditer(re.escape(a), raw):
+            if FONT_RE.search(raw[max(0, m.start() - 400):m.end() + 100]): return "font/CSS license text in page code"
+    return ""
+
+# 12-08 (head 1208-060500-31d5, Hermes wb2_site_pick_check_0610): font authors' addresses ride in on @font-face/OFL license
+# comments and get scraped as the business email (impallari@ x6 SEO leads, wweeiihhuuaanngg@ x4, anapbm@ x2), plus the
+# cesarhurtadodds designer. Hard list for the known ones; the shared-email net below catches the rest.
+FONT_RE = re.compile(r"font|licen[cs]e|\bofl\b|typeface|glyph|foundry|reserved font name", re.I)
+BAD_EMAILS = set("""
+saigroupfl@gmail.com impallari@gmail.com wweeiihhuuaanngg@gmail.com anapbm@gmail.com
+""".split())
+# One address on 2+ UNRELATED businesses = not this business's inbox (font designers, theme demo addresses, web agencies,
+# placeholders: in leads_maps_master.csv team@keen.io sits on 180 domains, anapbm@ 47, impallari@ 34, you@company.com 29).
+# Related = same domain label (first 5 letters), a subdomain of it, or same phone. Never blocked: an address on the lead's own
+# (brand) domain, or a freemail whose name spells the lead's domain (espinozachiro@gmail.com on espinozachiro.com).
+SHARED_SRC = [os.path.join(HERE, "leads_maps_master.csv"), LF_LEADS, os.path.join(HERE, "leadfinder", "pool_extra.json"),
+              os.path.join(HERE, "seo", "leads.json"), os.path.join(HERE, "seo", "niche_dropped.json")]
+_SHARED = None
+def _lab(d): return re.sub(r"[^a-z0-9]", "", _host(d).split(".")[0])[:5]
+def _phone(p): return re.sub(r"\D", "", p or "")[-10:]
+def _shared_index():
+    """{email: {domain: phone}} over every lead file we have. Raises if it looks empty: never pick blind."""
+    global _SHARED
+    if _SHARED is None:
+        idx = {}
+        def add(v, dom, ph):
+            d = _host(dom)
+            if not d or "." not in d: return
+            for e in re.split(r"[\s,;]+", (v or "").strip().lower()):
+                if "@" in e: idx.setdefault(e, {}).setdefault(d, _phone(ph))
+        import csv; csv.field_size_limit(10**9)
+        with open(SHARED_SRC[0], encoding="utf-8", errors="ignore") as f:
+            for r in csv.DictReader(f): add(r.get("email"), r.get("domain") or r.get("website"), r.get("phone"))
+        for p in SHARED_SRC[1:]:
+            for x in jload(p, []):
+                L = x.get("lead", x); o = L.get("owner") or {}; dom = L.get("domain") or L.get("website")
+                for v in [L.get("email"), o.get("best_email"), o.get("lead_email"), o.get("alt_emails")] + list(L.get("other_emails") or []):
+                    add(v if isinstance(v, str) else " ".join(v or []), dom, L.get("phone"))
+        if len(idx) < 1000: raise RuntimeError("shared-email index looks empty (%d emails)" % len(idx))
+        _SHARED = idx
+    return _SHARED
+def shared_email(L, addr):
+    """Reason string if `addr` is a known designer/font address, or sits on 2+ unrelated lead businesses, else ''."""
+    a = (addr or "").strip().lower()
+    if "@" not in a: return ""
+    if a in BAD_EMAILS: return "known designer/font-license address"
+    me = _host(L.get("domain") or L.get("website")); ph = _phone(L.get("phone"))
+    loc, dom = a.split("@", 1); full = re.sub(r"[^a-z0-9]", "", me.split(".")[0])
+    if dom == me or (dom not in _FREE_ALL and _lab(dom) == _lab(me)): return ""            # on its own (brand) domain
+    if len(full) >= 6 and full in re.sub(r"[^a-z0-9]", "", loc): return ""                 # byersagency@hotmail.com on byersagency.com
+    others = [d for d, p in _shared_index().get(a, {}).items()
+              if d != me and _lab(d) != _lab(me) and not d.endswith("." + me) and not me.endswith("." + d)
+              and not (ph and p and p == ph)]
+    if others: return "same address on %d other business%s (%s)" % (len(others), "es" if len(others) > 1 else "", ", ".join(sorted(others)[:3]))
+    return ""
+def bad_email(L, addr):
+    """One call for both tracks: shared/known-bad address (offline) first, then the live homepage designer/font read."""
+    return shared_email(L, addr) or designer_email(L, addr)
+def hold_bad_emails(db):
+    """Pre-send: an approved, not-yet-sent record whose 'to' is a designer/font/shared address -> fallback, else 'held'."""
+    n = 0
+    for x in db:
+        if x["status"] != "approved" or x.get("steps"): continue
+        L = dict(domain=x["domain"], phone=x.get("phone", ""))
+        why = shared_email(L, x.get("to"))
+        if not why: continue
+        fb = x.get("fallback") or ""
+        if fb and not shared_email(L, fb): x["to"], x["fallback"] = fb, ""; act = "to -> fallback %s" % fb
+        else: x["status"] = "held"; act = "held"
+        x["notes"] = ((x.get("notes") or "") + " | BAD EMAIL %s: %s" % (now()[:10], why)).strip(" |"); n += 1
+        log("BAD EMAIL %s %s (%s)" % (act, x["domain"], why))
+    return n
 
 # 12-07 (Hermes wb-7): site-track bounce rate 16% (23/146) vs ~2% norm, and webblaze.io is the ONLY sending domain.
 # Abandoned site -> abandoned inbox: footer (c) <=2019 bounced 16/70 (23%), 'did not load' too. Those leads go to a call
@@ -348,6 +461,9 @@ def site_stale(L):
     """Reason string if this site-track lead's site is too dead to trust its inbox, else ''."""
     for k, _, e in L.get("problems", []):
         if k == "down": return "site did not load"
+    pk = site_parked(L)                       # 12-08 (head 1208-060500-31d5): cPanel default / parked / suspended page = did not load
+    if pk: return "site did not load (%s)" % pk
+    for k, _, e in L.get("problems", []):
         if k == "outdated":
             m = re.search(r"\b(19\d\d|20\d\d)\b", e or "")
             if m and int(m.group(1)) <= STALE_YEAR: return "footer copyright %s" % m.group(1)
@@ -414,7 +530,13 @@ def queue(limit):
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
         if niche_drop_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-08: never email a niche_dropped business
-        why = site_stale(L)                                                    # 12-07 Hermes wb-7: dead site -> dead inbox -> call, don't email
+        if fb and bad_email(L, fb): fb = ""                                    # 12-08 wb-2: never pitch the site's web designer / a font author / a shared address
+        dz = bad_email(L, to)
+        if dz:
+            log("BAD EMAIL skip %s -> %s (%s)" % (L["domain"], to, dz))
+            if not fb: continue
+            to, fb = fb, ""
+        why = site_stale(L)                                                  # 12-07 Hermes wb-7: dead site -> dead inbox -> call, don't email
         if why: to_call_list(L, why); log("STALE SITE -> call list %s (%s)" % (L["domain"], why)); continue
         if fb and not mx_ok(fb): fb = ""
         if not mx_ok(to):
@@ -445,8 +567,20 @@ def queue(limit):
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
         if optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue    # 12-07: never email an opt-out
         if niche_drop_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-08: never email a niche_dropped business
+        if fb and shared_email(L, fb): fb = ""                                 # 12-08 (head 31d5): font author / shared address (offline, cheap)
+        dz = shared_email(L, to)
+        if dz:
+            log("BAD EMAIL skip %s -> %s (%s)" % (L["domain"], to, dz))
+            if not fb: continue
+            to, fb = fb, ""
         import seo_instantly
         if not seo_instantly.ok_lead(L, to): continue          # same quality bar as the Instantly SEO campaign (#4-#20, real local business)
+        if fb and designer_email(L, fb): fb = ""                               # 12-08 wb-2: live homepage read only for leads that pass ok_lead
+        dz = designer_email(L, to)
+        if dz:
+            log("BAD EMAIL skip %s -> %s (%s)" % (L["domain"], to, dz))
+            if not fb or not seo_instantly.ok_lead(L, fb): continue
+            to, fb = fb, ""
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""), niche=L.get("niche", ""), city=L.get("city", ""),
                    query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), place_id=L.get("place_id", ""), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
@@ -713,6 +847,7 @@ def send(dry):
     if hold_optouts(db) and not dry: jsave(DB, db)              # 12-07 do-not-email gate, runs whether or not Instantly's API works
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: free their slots before the top-up
     if hold_niche_drops(db) and not dry: jsave(DB, db)          # 12-08: niche_dropped businesses never get a new email or a follow-up
+    if hold_bad_emails(db) and not dry: jsave(DB, db)           # 12-08 (head 31d5): designer/font/shared address -> fallback or held
     waiting = sum(1 for x in db if x["status"] == "approved")
     waiting_seo = sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo")
     waiting_site = waiting - waiting_seo
@@ -721,6 +856,7 @@ def send(dry):
     if hold_optouts(db) and not dry: jsave(DB, db)
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: last check right before building today's list
     if hold_niche_drops(db) and not dry: jsave(DB, db)          # 12-08: same, right before building today's list
+    if hold_bad_emails(db) and not dry: jsave(DB, db)
     today = time.strftime("%Y-%m-%d"); sent_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today)
     due = []
     for x in db:
