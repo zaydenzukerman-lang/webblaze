@@ -13,6 +13,9 @@ cold email (the location manager can't, the corporate office already has an agen
 SHARED: a domain that 3+ differently-named Maps listings use (calendly.com, a pool-lead marketplace) isn't the
 business's own site; the email would go to the wrong place. Dropped too (different reason).
 
+SMALL GROUP exception (head 1208-030224-db77): rules 2/3 don't drop an owner-run group of <=6 locations, all in
+Florida, with no franchise wording and not on KNOWN (small_group()). Hidden franchises/brands go on KNOWN by hand.
+
 check(L) -> (ok, why). Never fails open into a drop: an unreadable homepage just skips signal 3.
 Homepage results cached in seo/chain_site_cache.json (per domain).
 """
@@ -39,7 +42,20 @@ callnorthwest.com moneymart.com atax.com libertytax.com californiaclosets.com cl
 alliant.com hilbgroup.com pgwautoglass.com chisouthfl.org alliancespinejoint.com miamiwellness.com spinewellnessamerica.com
 implantcenterofmiami.com securespace.com vidavitalmedical.com thepalace.org 50floor.com goarmstrong.com gentlegiant.com
 merceradvisors.com tshc.com hearinglife.com ubreakifix.com
+inspiredclosets.com navsav.com oxstrongmoving.com nuworldtitle.com fla4braces.com
 """.split())
+# 12-08 (head 1208-030224-db77) hand-checked: hidden franchise / national brand with no franchise wording on the homepage.
+#   inspiredclosets = 78 showrooms in 30+ states; navsav = Texas HQ, agencies in AL/GA/NY/NC/SC...; oxstrongmoving = /franchising
+#   page + NJ territories; nuworldtitle = offices in PA, NJ, TX + 12 FL; fla4braces = 25 offices (Orthodontic Specialists of FL).
+# Hand-checked groups that are NOT small owner-run FL groups (more than 6 locations, or locations outside Florida) that the
+# Maps count / homepage text can't see. They don't drop a lead on their own; they only block the small-group exception.
+NOT_SMALL = set("""
+tritonagency.com omeganationaltitle.com perfectpaverco.com eliteroofleakrepair.com bluescience.com rocketcooling.com
+lighthousestorage.com maschmeyer.com carlosesandoval.com
+""".split())
+#   triton = FL+TN+KY offices; omega = 13 FL branches (Tallahassee HQ); perfectpaver = FL/GA/OH/IN/IL; eliteroof = 11 FL locations;
+#   bluescience = TX/FL/AZ/GA; rocketcooling = 8 offices (PSL..Key West); lighthousestorage = So. California + FL;
+#   maschmeyer = FL+GA ready-mix (acquisitions); carlosesandoval = 5 FL offices + a Medellin, Colombia office.
 # hand-checked false positives of the homepage text signal (12-08): never dropped by rule 3
 ALLOW = set("""
 seacoastconstruction.net
@@ -185,8 +201,42 @@ def site_signal(d, url=None, refresh=False, save=True):
     return r
 
 
+MAX_SMALL = 6
+# a location count or place that says the group reaches outside Florida
+NON_FL = re.compile(r"\b(states|nationwide|national|country|countries|worldwide|world|u\.?s\.?a?\b|united states|europe|canada|"
+                    r"georgia|alabama|carolina|sc|nc|ga|al|tx|texas|ny|new york|nj|new jersey|tn|tennessee|quebec|montreal|toronto|"
+                    r"puerto rico|pr)\b", re.I)
+
+
+def in_florida(p):
+    """Rough Florida box for a (lat, lng) Maps pin; cuts the Georgia/Alabama strip north of the FL line."""
+    la, lo = p
+    if not (24.3 <= la <= 31.0 and -87.7 <= lo <= -79.8):
+        return False
+    return not (lo > -85.0 and la > 30.72)
+
+
+def small_group(d, n, s):
+    """2026-12-08 (head 1208-030224-db77): SMALL OWNER-RUN GROUP exception. An owner-run local group (2-6 offices,
+    all in Florida, no franchise wording, not a known brand) CAN buy local SEO; the 'corporate already has an agency'
+    logic only fits real chains. True = keep a lead the Maps-count or 'N locations' signal would drop.
+    s = site_signal dict (or None when the homepage wasn't read: the Maps count alone decides, franchise wording is
+    checked later by the full site=True check in ok_lead/sequence)."""
+    if known(d) or d in NOT_SMALL or n > MAX_SMALL:
+        return False
+    if s and s.get("franchise"):
+        return False
+    lt = (s or {}).get("loc_text", "")
+    if lt:
+        m = re.match(r"(\d{1,3}(?:,\d{3})?)", lt)
+        if not m or int(m.group(1).replace(",", "")) > MAX_SMALL or NON_FL.search(lt):
+            return False
+    pins = {p for p, _ in maps_index().get(d, {}).values()}
+    return all(in_florida(p) for p in pins)
+
+
 def check(L, site=True, refresh=False):
-    """(False, why) = chain/franchise/shared domain -> drop. (True, '') = fine."""
+    """(False, why) = chain/franchise/shared domain -> drop. (True, '') = fine (incl. a small owner-run FL group)."""
     d = _dom(L.get("domain"))
     if not d:
         return True, ""
@@ -195,14 +245,19 @@ def check(L, site=True, refresh=False):
     n, nn, shared = maps_signal(d)
     if shared:
         return False, "shared-domain rule: %d differently-named Maps listings use %s (not this business's own site)" % (n, d)
-    if n >= MIN_LOC:
+    if n > MAX_SMALL:
         return False, "chain rule: %d separate Google Maps listings link to %s" % (n, d)
+    s = None
     if site and d not in ALLOW:
         # loc_links (location/community page links) are kept in the cache for review only: on single-shop contractor
         # sites they are usually city SEO pages (/locations/boca-raton), so they never drop a lead on their own.
         s = site_signal(d, L.get("website"), refresh)
         if s.get("franchise"):
             return False, "chain rule: homepage says '%s' (franchise)" % s["franchise"]
-        if s.get("loc_text"):
-            return False, "chain rule: homepage says '%s'" % s["loc_text"]
+    if n >= MIN_LOC or (s and s.get("loc_text")):
+        if small_group(d, n, s):
+            return True, ""
+        if n >= MIN_LOC:
+            return False, "chain rule: %d separate Google Maps listings link to %s" % (n, d)
+        return False, "chain rule: homepage says '%s'" % s["loc_text"]
     return True, ""
