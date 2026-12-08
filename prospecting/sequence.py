@@ -5,7 +5,7 @@ Personal-email sequencer: owner-named, problem-proven emails from zayden@webblaz
   python3 sequence.py queue [--limit 10]      pull top LeadFinder leads not yet in the sequence -> drafts -> sequence/approve.html
   python3 sequence.py approve [--skip a.com,b.com]   approve everything queued (minus skips)
   python3 sequence.py send [--dry-run]         send what is due: step 0 (approved), step 1 (+3 days), step 2 (+7 days); stops on reply/booking
-  python3 sequence.py check                    scan Gmail for replies, bookings, bounces (bounce -> resend to the business inbox)
+  python3 sequence.py check                    scan Gmail for replies, bookings, bounces (bounce -> lead marked bounced, never re-pitched; >3%/day -> sequence/PAUSED)
   python3 sequence.py status                   one-screen summary
   python3 sequence.py test <email>             send step 0 for the first queued lead to <email> (to see it)
 
@@ -31,6 +31,20 @@ SITE_CAP = 4              # head 12-07 (1207-183608): NEW site-track first email
                           # Ramp +2/day per week ONLY if bounces stay under 2% and no spam blocks. SEO = SEO_SHARE; follow-ups uncapped.
 SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-07 (1207-183608): attorney/law-office leads held off the site track
 
+# head 12-08 (1208-142502-6917): sending was paused 12-08 for 4 bounces in a week (6.6%). Restart at HALF volume for the
+# first 3 send days, then normal caps. During half volume DAILY_CAP counts EVERY email (follow-ups first), not just new
+# ones, so the whole day really is half (last week ~10/day). Auto-pause: any send day from RESTART_DAY on with bounces
+# over BOUNCE_PAUSE_PCT -> sequence/PAUSED is written and every run stops until a person deletes it.
+RESTART_DAY = "2026-12-09"
+HALF_UNTIL = "2026-12-11"         # Wed 12-09, Thu 12-10, Fri 12-11 at half caps; Mon 12-14 back to SITE_CAP/SEO_SHARE/DAILY_CAP
+BOUNCE_PAUSE_PCT = 3.0
+PAUSE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "PAUSED")
+def caps(day=None):
+    """(site_cap, seo_share, daily_cap, cap_followups) for `day` (YYYY-MM-DD, default today)."""
+    day = day or time.strftime("%Y-%m-%d")
+    if RESTART_DAY <= day <= HALF_UNTIL: return SITE_CAP // 2, SEO_SHARE // 2, DAILY_CAP // 2, True
+    return SITE_CAP, SEO_SHARE, DAILY_CAP, False
+
 
 def law_hold(L):
     """Site track: law lead held? (head 1207-183608). Niche label OR domain/page title, because the Maps niche label misses
@@ -42,6 +56,13 @@ def law_hold(L):
 STEP_DAYS = {1: 3, 2: 7}  # follow-ups: days after step 0
 P = 'style="margin:0 0 14px"'
 from email_v2 import SIG  # headshot signature
+# head 12-08 (6917): grovelaundry's 12-07 follow-up was blocked 550 5.7.1 "SPAM-like characteristics" (carrierzone filter);
+# the 12-01 first email to the same inbox went through. SpamAssassin (Postmark spamcheck, placeholder lead) scores the
+# long first email 0 but every SHORT email 1.0-1.3 for one rule: HTML_IMAGE_ONLY (headshot image + under ~2400 bytes of
+# text). Same signature without the photo scores 0. So short emails (follow-ups, version B) get the text signature.
+SIG_IMG = SIG
+SIG_TEXT = SIG.split("<tr>", 1)[0] + "<tr>\n" + SIG.split("</td>\n", 1)[1]     # same block minus the photo cell
+SIG_MIN_TEXT = 900      # visible characters needed for the photo signature (calibrated on SpamAssassin: A step 0 = 1121 -> 0 points; follow-ups 350-530 and B 706 -> 1.0-1.3)
 import site_verify  # head 12-08 (1208-104945-5647): site-track verdict cache (leadfinder/site_verify.json)
 
 
@@ -101,7 +122,7 @@ def problem_lines(L):
 
 def cal_button():
     return f"""<table cellpadding="0" cellspacing="0" style="margin:6px 0 8px"><tr><td bgcolor="#F7551F" style="background:#F7551F;border-radius:10px">
-<a href="{CAL}" target="_blank" style="display:inline-block;padding:15px 26px;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#ffffff;text-decoration:none">&#128197; Book a call with me on Calendly</a>
+<a href="{CAL}" target="_blank" style="display:inline-block;padding:15px 26px;font-family:Arial,Helvetica,sans-serif;font-size:17px;font-weight:bold;color:#ffffff;text-decoration:none">Book a call with me on Calendly</a>
 </td></tr></table>
 <p style="margin:0 0 16px;font-size:13px;color:#666">Or open this link: <a href="{CAL}" style="color:#666">{CAL.replace('https://', '')}</a></p>"""
 
@@ -112,6 +133,7 @@ OPTOUT = '<p style="margin:14px 0 0;font-size:12px;color:#888">Not interested? J
 def nice_biz(name, domain):
     """'ACCOMPTAX, INC.' -> 'Accomptax'. Registry names are uppercase with legal suffixes."""
     n = re.sub(r"[,.]?\s*\b(inc|llc|l\.l\.c|corp|corporation|co|p\.?a|pllc|ltd|lc)\b\.?$", "", (name or domain).strip(), flags=re.I).strip(" ,.")
+    if re.search(r"(&|\band)$", n, re.I): n = (name or domain).strip(" ,.")     # 6917: 'FRANCO & CO' was printed 'Franco &'
     if n.isupper(): n = " ".join(w if w in ("LLC", "PA", "CPA", "AC", "DJ", "USA") else w.capitalize() for w in n.split())
     return n or domain
 
@@ -186,8 +208,8 @@ def draft_seo(L, step, first, hi, biz, real=True):
 
 # head 12-08 (1208-142222-bf26): site step 0 (no preview) = 150 sends, 0 replies. Variant B = shorter, one ask: reply "yes"
 # (no call booking, no Maps/language extras). 50/50 by domain hash; the step-0 record stores v="A"/"B" so replies can be
-# counted per variant (report: python3 sequence.py --ab). OFF until Zayden OKs the B copy (cold copy = his call).
-AB_SITE0 = False
+# counted per variant (report: python3 sequence.py --ab). ON since 12-08 6917 (head: Version B approved).
+AB_SITE0 = True      # head 12-08 (1208-142502-6917): "Version B approved: run it 50/50 against the current first email"
 def ab_variant(L):
     """'A' or 'B' for a site lead's no-preview first email. Already sent -> whatever it got. Not sent -> hash split if AB_SITE0."""
     st = L.get("steps") or []
@@ -197,6 +219,13 @@ def ab_variant(L):
     return "B" if int(hashlib.md5(L["domain"].lower().encode()).hexdigest(), 16) % 2 else "A"
 
 def draft(L, step):
+    """Subject, html, text for one email. Short emails swap the photo signature for the text one (6917 spam fix)."""
+    subject, body, text = _draft(L, step)
+    if SIG_IMG in body and len(re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", body)))) < SIG_MIN_TEXT:
+        body = body.replace(SIG_IMG, SIG_TEXT)
+    return subject, body, text
+
+def _draft(L, step):
     first = greet_first(L); hi = "Hi %s," % first if first else "Hi,"
     real = biz_name(L); biz = real or "your business"     # never a bare domain / cut-off name (head 12-07)
     subj, line = problem_lines(L)
@@ -243,10 +272,10 @@ def draft(L, step):
         subject = None  # same thread
         body = f"""<p {P}>{hi}</p>
 <p {P}>{("Bumping this in case it got buried. The new site I built for you is still up here: <a href=\"%s\">%s</a>. Nothing to pay until it's live." % (url, url.replace("https://", ""))) if url else ("Bumping this in case it got buried. The offer still stands: a quick call, you tell me what you want %s to do, I build it and send you a video walkthrough. Nothing to pay until it's live." % (html.escape(biz + "'s site") if real else "your site"))}</p>
-<p style="margin:0 0 4px"><b>The free first month of Google Maps still stands if you book by Friday.</b></p>
+<p style="margin:0 0 4px"><b>Your first month of Google Maps is still on me if you book by Friday.</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {(biz + "'s site") if real else "your site"} to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nThe free first month of Google Maps still stands if you book by Friday.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
+        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {(biz + "'s site") if real else "your site"} to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nYour first month of Google Maps is still on me if you book by Friday.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
     else:
         subject = None
         body = f"""<p {P}>{hi}</p>
@@ -536,6 +565,91 @@ def mx_ok(addr):
     return ok
 
 
+# ---------- head 12-08 (1208-142502-6917): one address gate before EVERY send ----------
+# The 4 bounces of 12-01..12-08: taxeztaxeztaxez info@ (552 mailbox full), boldwaterpools info@ (Google 5.1.3 no such
+# user), cronybodyworks info@ (O365 5.1.10 not found), grovelaundry (550 5.7.1 spam-like, content: see SIG_TEXT). All
+# three dead addresses were printed on the business's own site and had working MX, so syntax+MX alone would not have
+# stopped them. History (237 first emails): a role inbox (info@/sales@/...) on the SITE track bounced 22/52 = 42%;
+# role inbox + site with no https/cert error 17/39 = 44%, + footer year outdated 16/31 = 52%; personal/owner addresses
+# 7/76 = 9%; SEO track 5/87 = 6%. Abandoned site -> abandoned role inbox, so those leads go to the call list.
+# RCPT probing was tested and dropped: Outlook rejects this IP (Spamhaus PBL) and Google accepts random names here.
+ROLE_LOCAL = re.compile(r"(info|contact|contactus|office|admin|hello|sales|support|team|mail|email|frontdesk|front|service|"
+                        r"services|quotes?|reception|appointments?|billing|help|inquir(y|ies)|enquir(y|ies)|marketing|"
+                        r"accounting|orders|customerservice|webmaster|general|booking|bookings)\d*")
+NEGLECT = {"cert", "insecure", "outdated", "down", "localfile"}
+EMAIL_RE = re.compile(r"[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9_+-])?@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
+GATE_LOG = os.path.join(DIR, "email_gate.json")      # {address: {reason, domain, at}}: every address the gate refused
+_BOUNCED = None
+def bounced_index(db=None):
+    """(addresses, domains) that ever bounced from this inbox: status 'bounced', a 'bounces' record, or a 'bounced X -> resend' note."""
+    global _BOUNCED
+    if _BOUNCED is None or db is not None:
+        a, d = set(), set()
+        for x in (db if db is not None else jload(DB, [])):
+            hits = [b.get("to", "") for b in x.get("bounces") or []]
+            if x.get("status") == "bounced": hits.append(x.get("to", ""))
+            hits += re.findall(r"bounced ([^\s@]+@[^\s]+)", x.get("notes") or "")
+            hits += re.findall(r"bounced\b[^|]*?\b([\w.+-]+@[\w.-]+\.[a-z]{2,})", x.get("notes") or "", re.I)
+            for h in hits:
+                h = h.strip().lower().rstrip(".,;)")
+                if "@" in h: a.add(h); d.add(x["domain"].lower())
+        _BOUNCED = (a, d)
+    return _BOUNCED
+_MXH = {}
+def mx_hosts_ok(dom):
+    """'' if `dom` has a real MX whose host resolves; else the reason. DNS timeout = reason too (fail CLOSED: retried next run)."""
+    if dom in _MXH: return _MXH[dom]
+    import dns.resolver, dns.exception
+    why = ""
+    try:
+        hosts = [str(r.exchange).strip(".") for r in dns.resolver.resolve(dom, "MX", lifetime=8)]
+        hosts = [h for h in hosts if h]
+        if not hosts: why = "null MX (domain takes no mail)"
+        else:
+            for h in hosts[:3]:
+                try: dns.resolver.resolve(h, "A", lifetime=8); break
+                except dns.exception.DNSException:
+                    try: dns.resolver.resolve(h, "AAAA", lifetime=8); break
+                    except dns.exception.DNSException: continue
+            else: why = "MX host does not resolve (%s)" % hosts[0]          # svfloor 11-30: MX set, host dead -> 4.4.3 bounce
+    except dns.resolver.NXDOMAIN: why = "domain does not exist"
+    except (dns.resolver.NoAnswer, dns.resolver.NoNameservers): why = "no MX record"
+    except dns.exception.DNSException as e: why = "MX lookup failed (%s), retry next run" % type(e).__name__
+    _MXH[dom] = why
+    return why
+def site_emails(L):
+    """Addresses printed on the lead's own site (or found there by ownerfinder). Anything else is a guess."""
+    o = L.get("owner") or {}; out = set()
+    vals = [L.get("email")] + list(L.get("other_emails") or [])
+    if (o.get("email_basis") or "").startswith(("found-on-site", "site-personal")): vals.append(o.get("best_email"))
+    for v in vals:
+        for e in re.split(r"[\s,;]+", (v if isinstance(v, str) else " ".join(v or [])).strip().lower()):
+            if "@" in e: out.add(e.strip(".,;"))
+    return out
+def email_gate(addr, L=None, first_touch=True, track="site"):
+    """'' = OK to send; else the reason. Every check is offline except DNS.
+    first_touch=False (follow-up to an inbox that already took step 0): syntax, MX, past bounce only."""
+    a = (addr or "").strip()
+    if not a.isascii(): return "non-ASCII / hidden character in address"     # info@\u200bmoversofmiami.com
+    a = a.lower()
+    if not EMAIL_RE.fullmatch(a) or ".." in a or len(a) > 254 or len(a.split("@")[0]) > 64: return "bad syntax"
+    loc, dom = a.split("@", 1)
+    ba, bd = bounced_index()
+    if a in ba: return "this address bounced before"
+    why = mx_hosts_ok(dom)
+    if why: return why
+    if not first_touch or L is None: return ""
+    ld = (L.get("domain") or "").lower()
+    if ld in bd: return "another address at %s bounced before" % ld
+    if a not in site_emails(L): return "guessed (not printed on their site)"
+    if track == "site" and ROLE_LOCAL.fullmatch(loc) and dom not in _FREE_ALL:
+        bad = sorted({p[0] for p in L.get("problems") or []} & NEGLECT) or (["parked"] if site_parked(L) else [])
+        if bad: return "role inbox on a neglected site (%s): 44-59%% bounced" % ",".join(bad)
+    return ""
+def gate_log(addr, why, domain):
+    g = jload(GATE_LOG, {}); g[(addr or "").strip().lower()] = dict(reason=why, domain=domain, at=now()); jsave(GATE_LOG, g)
+
+
 def pick_to(o, L):
     """Recipient for a personal email from zayden@webblaze.io. Guessed addresses (first@domain) bounced ~20%
     (Oct 21-28: 10 bounces) and bounces hurt webblaze.io itself, so: an owner email FOUND on their site wins,
@@ -588,9 +702,13 @@ def queue(limit):
             to, fb = fb, ""
         why = site_stale(L)                                                  # 12-07 Hermes wb-7: dead site -> dead inbox -> call, don't email
         if why: to_call_list(L, why); log("STALE SITE -> call list %s (%s)" % (L["domain"], why)); continue
-        if fb and not mx_ok(fb): fb = ""
-        if not mx_ok(to):
-            if not fb: continue
+        if fb and email_gate(fb, L): fb = ""                               # 6917: syntax, MX, guessed, bounced, role-on-neglected-site
+        gz = email_gate(to, L)
+        if gz:
+            gate_log(to, gz, L["domain"]); log("EMAIL GATE skip %s -> %s (%s)" % (L["domain"], to, gz))
+            if not fb:
+                if gz.startswith("role inbox"): to_call_list(L, gz)
+                continue
             to, fb = fb, ""
         # Business name: the Google Maps listing name first (what the owner calls it), registry name second.
         # Never a name scraped off the site (pgtcpa.com came back as "Intuit Inc." from a QuickBooks badge).
@@ -609,14 +727,16 @@ def queue(limit):
         if ok_: used_owner.add(ok_)
         if len(added) >= limit: break
     # SEO track: good websites that aren't in Google Maps' top 3 (seo/leads.json from seofinder.py)
-    seo_room = max(0, SEO_SHARE - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))
+    seo_room = max(0, caps()[1] - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))
     for L in jload(os.path.join(HERE, "seo", "leads.json"), []):
         if seo_room <= 0: break
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
         o = L.get("owner") or {}; to, fb = pick_to(o, L)
         if not to: continue
-        if fb and not mx_ok(fb): fb = ""                                       # 12-07 Hermes wb-7: pre-send MX check (SEO track too)
-        if not mx_ok(to):
+        if fb and email_gate(fb, L, track="seo"): fb = ""                      # 6917 gate (was mx_ok only, 12-07 Hermes wb-7)
+        gz = email_gate(to, L, track="seo")
+        if gz:
+            gate_log(to, gz, L["domain"]); log("EMAIL GATE skip %s -> %s (%s)" % (L["domain"], to, gz))
             if not fb: continue
             to, fb = fb, ""
         if instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue   # 12-07: never re-pitch an Instantly lead
@@ -861,10 +981,10 @@ def check(db=None, save=True):
                 t = body_text(fetch_full(box, u)).lower()
                 if x["to"].lower() in t and x["status"] != "bounced":
                     events.append(("bounce", x, x["to"] + ("" if box == "INBOX" or box.endswith("All Mail") else " [found in %s]" % box)))
-                    if x["fallback"] and mx_ok(x["fallback"]):
-                        x["notes"] = "bounced %s -> resend to %s" % (x["to"], x["fallback"]); x["to"], x["fallback"] = x["fallback"], ""
-                        x["steps"] = []; x["status"] = "approved"      # resend step 0 to the business inbox
-                    else: x["status"] = "bounced"
+                    # 6917: no more resend-to-fallback after a bounce (the 10-11/11 resends bounced again); the bounce is kept
+                    # in x['bounces'] with the day of the email that bounced, for the daily auto-pause rate.
+                    x.setdefault("bounces", []).append(dict(to=x["to"], sent_day=x["steps"][-1]["sent_at"][:10] if x["steps"] else "", seen=now()))
+                    x["status"] = "bounced"; x["notes"] = ((x.get("notes") or "") + " | BOUNCED %s %s" % (now()[:10], x["to"])).strip(" |")
                     break
     for c in conns.values():
         try: c.logout()
@@ -901,8 +1021,60 @@ def send_one(x, step, smtp, to=None):
     return rec
 
 
+def day_bounce_rates(db, since=RESTART_DAY):
+    """{day: (sends, bounces)} for send days >= since. Bounce counted on the day the bounced email went out."""
+    out = {}
+    for x in db:
+        for s in x.get("steps") or []:
+            d = s["sent_at"][:10]
+            if d >= since: out.setdefault(d, [0, 0])[0] += 1
+        for b in x.get("bounces") or []:
+            d = b.get("sent_day") or ""
+            if d >= since: out.setdefault(d, [0, 0])[1] += 1
+    return {d: tuple(v) for d, v in sorted(out.items())}
+
+def bounce_pause(db):
+    """6917 auto-pause: a send day with bounces over BOUNCE_PAUSE_PCT -> write PAUSE_FILE, alert head. Returns reason or ''."""
+    for d, (n, b) in day_bounce_rates(db).items():
+        if n and 100.0 * b / n > BOUNCE_PAUSE_PCT:
+            why = "%s: %d bounce%s out of %d emails = %.0f%% (limit %.0f%%)" % (d, b, "" if b == 1 else "s", n, 100.0 * b / n, BOUNCE_PAUSE_PCT)
+            open(PAUSE_FILE, "w").write("AUTO-PAUSED %s\n%s\nDelete this file to resume sending.\n" % (now(), why))
+            log("AUTO-PAUSE: " + why)
+            try:
+                env = {k: v for k, v in os.environ.items() if k != "AGENT_KEY"}
+                subprocess.Popen(["/opt/homebrew/bin/python3", os.path.expanduser("~/claude-telegram-bot/team.py"), "ask", "email",
+                                  "Cold sequencer AUTO-PAUSED (bounce guard, head 6917): %s. File: prospecting/sequence/PAUSED. "
+                                  "Check which addresses bounced (sequence/leads.json 'bounces'), suppress them, find the cause, "
+                                  "report to head before deleting PAUSED." % why], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception as e: log("auto-pause alert failed: %s" % e)
+            return why
+    return ""
+
+def hold_gate(db):
+    """6917 pre-send: approved first emails and due follow-ups through email_gate. First email fails -> 'held'
+    (role inbox on a neglected site -> call list too). Follow-up fails -> no_followup (stays 'sent' so replies count)."""
+    n = 0
+    for x in db:
+        if x["status"] == "approved" and not x.get("steps"):
+            why = email_gate(x["to"], dict(x, email=x["to"]), True, x.get("kind") or "site")
+            if why:
+                x["status"] = "held"; x["notes"] = ((x.get("notes") or "") + " | EMAIL GATE %s: %s" % (now()[:10], why)).strip(" |")
+                if why.startswith("role inbox"): to_call_list(dict(x, name=x.get("business")), why)
+        elif x["status"] == "sent" and not x.get("no_followup"):
+            why = email_gate(x["to"], None, False)
+            if why: x["no_followup"] = True; x["notes"] = ((x.get("notes") or "") + " | EMAIL GATE %s: %s" % (now()[:10], why)).strip(" |")
+        else: continue
+        if why: n += 1; gate_log(x["to"], why, x["domain"]); log("EMAIL GATE %s %s (%s)" % (x["status"], x["to"], why))
+    return n
+
 def send(dry):
+    if os.path.exists(PAUSE_FILE):
+        log("PAUSED (%s) -> nothing sent" % open(PAUSE_FILE).read().splitlines()[1:2]); print(open(PAUSE_FILE).read()); return
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
+    bounced_index(db)                                            # 6917: fresh bounce memory for email_gate
+    if bounce_pause(db): return                                   # 6917: yesterday's bounces over 3% -> stop before sending more
+    site_cap, seo_share, daily_cap, cap_fu = caps()
+    if hold_gate(db) and not dry: jsave(DB, db)                  # 6917: address gate on everything already queued
     if hold_optouts(db) and not dry: jsave(DB, db)              # 12-07 do-not-email gate, runs whether or not Instantly's API works
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: free their slots before the top-up
     if hold_niche_drops(db) and not dry: jsave(DB, db)          # 12-08: niche_dropped businesses never get a new email or a follow-up
@@ -910,8 +1082,9 @@ def send(dry):
     waiting = sum(1 for x in db if x["status"] == "approved")
     waiting_seo = sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo")
     waiting_site = waiting - waiting_seo
-    if (waiting_site < SITE_CAP or waiting_seo < SEO_SHARE) and not dry:   # top up: site to SITE_CAP, SEO always gets its share
-        queue(max(0, SITE_CAP - waiting_site)); db = jload(DB, [])
+    if (waiting_site < site_cap or waiting_seo < seo_share) and not dry:   # top up: site to SITE_CAP, SEO always gets its share
+        queue(max(0, site_cap - waiting_site)); db = jload(DB, [])
+    if hold_gate(db) and not dry: jsave(DB, db)                  # 6917: and on the fresh picks
     if hold_optouts(db) and not dry: jsave(DB, db)
     if hold_instantly_dupes(db) and not dry: jsave(DB, db)      # 12-07: last check right before building today's list
     if hold_niche_drops(db) and not dry: jsave(DB, db)          # 12-08: same, right before building today's list
@@ -930,7 +1103,7 @@ def send(dry):
     # reserve SEO_SHARE of today's new-email slots for SEO-track leads
     new0 = [d for d in due if d[1] == 0]; seo0 = []; tries = 0; rechecked = False
     for d in [d for d in new0 if d[0].get("kind") == "seo"]:   # head 12-07: rank_recheck leads get a live Maps re-pull first, or wait
-        if len(seo0) >= SEO_SHARE: break
+        if len(seo0) >= seo_share: break
         if d[0].get("rank_recheck"):
             if tries >= RECHECK_MAX: continue
             tries += 1; rechecked = True
@@ -940,11 +1113,13 @@ def send(dry):
     if rechecked and not dry: jsave(DB, db)
     new_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0)
     seo_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0 and x.get("kind") == "seo")
-    seo0 = seo0[:max(0, SEO_SHARE - seo_today)]   # head 12-07: SEO stays SEO_SHARE/day, spare SEO leads no longer fill site slots
-    rest0 = [d for d in new0 if d[0].get("kind") != "seo"][:max(0, SITE_CAP - (new_today - seo_today))]   # site first emails capped at SITE_CAP/day
-    due = [d for d in due if d[1] != 0] + seo0 + rest0
-    room_new = max(0, DAILY_CAP - new_today)
+    seo0 = seo0[:max(0, seo_share - seo_today)]   # head 12-07: SEO stays SEO_SHARE/day, spare SEO leads no longer fill site slots
+    rest0 = [d for d in new0 if d[0].get("kind") != "seo"][:max(0, site_cap - (new_today - seo_today))]   # site first emails capped at SITE_CAP/day
+    mix = [d for pair in __import__("itertools").zip_longest(rest0, seo0) for d in pair if d]   # 6917: site, SEO, site... so a small cap still feeds both (and the A/B)
+    due = [d for d in due if d[1] != 0] + mix
+    room_new = max(0, daily_cap - new_today)
     due = [d for d in due if d[1] != 0] + [d for d in due if d[1] == 0][:room_new]
+    if cap_fu: due = due[:max(0, daily_cap - sent_today)]        # 6917 half-volume days: the cap counts follow-ups too (follow-ups first)
     room = len(due)
     log("due: %d (step0 %d, followups %d); sent today %d; cap room %d" % (len(due), sum(1 for _, n in due if n == 0), sum(1 for _, n in due if n), sent_today, room))
     for L, n in due:   # head 12-07: greeting name that doesn't match the address -> sent as "Hi," and logged for review
@@ -957,6 +1132,12 @@ def send(dry):
     for x, n in due[:room]:
         why = optout_hit(x["domain"], x["to"], x.get("fallback"))      # 12-07: last gate, right before the SMTP send
         if why: x["status"] = "optout"; log("BLOCKED SEND %s: %s" % (x["to"], why)); jsave(DB, db); continue
+        why = email_gate(x["to"], dict(x, email=x["to"]) if n == 0 else None, n == 0, x.get("kind") or "site")   # 6917 last look
+        if why:
+            if n == 0: x["status"] = "held"
+            else: x["no_followup"] = True
+            x["notes"] = ((x.get("notes") or "") + " | EMAIL GATE %s: %s" % (now()[:10], why)).strip(" |")
+            gate_log(x["to"], why, x["domain"]); log("BLOCKED SEND %s: %s" % (x["to"], why)); jsave(DB, db); continue
         if smtp is None: smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465); smtp.login(USER, PW)
         try:
             rec = send_one(x, n, smtp); x["steps"].append(rec); x["status"] = "sent" if n < 2 else "done"
