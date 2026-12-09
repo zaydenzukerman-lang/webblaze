@@ -557,6 +557,17 @@ def site_stale(L):
             m = re.search(r"\b(19\d\d|20\d\d)\b", e or "")
             if m and int(m.group(1)) <= STALE_YEAR: return "footer copyright %s" % m.group(1)
     return ""
+def site_town_hold(L):
+    """12-09 (head 1209-030437-2bdd, francoandcompany: GBP Doral, site Miramar everywhere): reason if the lead's homepage prints a
+    Florida address but never names the query town or the GBP address city (seo/site_town.py), else ''. A hold is recorded in
+    seo/town_hold.json for hand review, never auto-dropped; a hand 'ok' there lets the lead through. Fetch fail = no verdict."""
+    sys.path.insert(0, os.path.join(HERE, "seo")); import site_town
+    url = L.get("website") or "https://" + L["domain"]
+    designer_email(L, "probe@invalid")            # fills the page cache (same homepage read as site_parked)
+    ok, why = site_town.check(L, _RAW.get(url) or None)
+    if ok is not False: return ""
+    site_town.record_hold(L, why, "sequence.queue")
+    return why
 def seo_parked_drop(L, pk):
     """SEO lead whose homepage is parked: out of the SEO pool for good (seo/niche_dropped.json, rule 'parked site') and onto
     the call list as a website prospect (they need a site, not Maps work)."""
@@ -793,6 +804,8 @@ def queue(limit):
         pk = site_parked(L)   # 12-08 (head 1208-180659-9a1a): parked homepage = 'Your website looks great' is false. Checks the lead's
         if pk:                # website/domain only, NEVER the email domain (doraladvisors.com is a parked MAIL domain; site is fine).
             seo_parked_drop(L, pk); continue
+        tz = site_town_hold(L)   # 12-09 (head 1209-030437-2bdd): site prints a FL address but never the query town / GBP city -> HOLD
+        if tz: log("TOWN HOLD skip %s (%s) -> seo/town_hold.json for hand review" % (L["domain"], tz)); continue
         if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
         if fb and fb.strip().lower() in used_to: fb = ""
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
