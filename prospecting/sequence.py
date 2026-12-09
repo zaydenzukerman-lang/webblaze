@@ -189,6 +189,22 @@ def preview_url(L):
     return None
 
 
+def preview_added(pv):
+    """{domain: unix time it was first added to previews.json} from git history (head 1209-101409-fd0a: oldest built
+    preview sends first, score only breaks ties). Not committed yet -> now (newest). git missing -> file order."""
+    now_ = time.time(); out = {}
+    try:
+        r = subprocess.run(["git", "log", "--reverse", "--format=__C %ct", "-p", "--", os.path.abspath(PREVIEWS)],
+                           cwd=DIR, capture_output=True, text=True, timeout=30)
+        ts = now_
+        for line in r.stdout.splitlines():
+            if line.startswith("__C "): ts = float(line[4:]); continue
+            m = re.match(r'^\+\s*"([^"]+)"\s*:', line)
+            if m and m.group(1) in pv: out.setdefault(m.group(1), ts)
+    except Exception:
+        return {d: now_ + i for i, d in enumerate(pv)}
+    return {d: out.get(d, now_) for d in pv}
+
 
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
@@ -717,7 +733,8 @@ def queue(limit):
     owner_key = lambda f, l: " ".join((f or "").lower().split() + (l or "").lower().split()) if (f or "").strip() and (l or "").strip() else ""
     used_owner = {owner_key(x.get("owner_first"), x.get("owner_last")) for x in db} - {""}   # 595b: one cold pitch per OWNER (dentist with 2 sites)
     pv = jload(PREVIEWS, {})
-    pool = sorted(jload(LF_LEADS, []), key=lambda L: (L["domain"] not in pv, -L["score"]))   # leads with a finished preview go first
+    pva = preview_added(pv)   # head 1209-101409-fd0a: built previews oldest-first (lobaina/neatwithknight were starved by newer, higher scores)
+    pool = sorted(jload(LF_LEADS, []), key=lambda L: (L["domain"] not in pv, pva.get(L["domain"], 0), -L["score"]))   # leads with a finished preview go first
     for L in pool:
         if L["domain"] in have or L["domain"] in sent_lf: continue
         if L.get("replied"): continue   # 12-07: desk keeps past repliers for Zayden's personal touch; never a cold email
