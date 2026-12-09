@@ -6,6 +6,7 @@ import sequence as s
 db = s.jload(s.DB, []); have = {x["domain"] for x in db}
 sent = set(s.jload(s.LF_SENT, [])); pv = s.jload(s.PREVIEWS, {})
 pool = sorted(s.jload(s.LF_LEADS, []), key=lambda L: (L["domain"] not in pv, -L["score"]))
+on_call = {c.get("domain") for c in s.jload(s.CALL_LIST, [])}
 print("pool", len(pool), "db", len(db), "previews", len(pv))
 for d,slug in pv.items():
     r = next((x for x in db if x["domain"]==d), None)
@@ -20,6 +21,14 @@ for L in pool:
     if s.optout_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue
     why = s.site_stale(L)
     if why: continue
+    # 12-09 Garbo: same send-time gates as sequence.queue(), so no preview is built for a lead the sequencer refuses
+    # (mmbodyworks got a preview 12-09 06:22 while already on the call list: info@ on a neglected site, owner address guessed)
+    if L["domain"] in on_call: continue
+    if s.niche_drop_hit(L["domain"], to, fb, L.get("email"), o.get("best_email")): continue
+    if fb and (s.bad_email(L, fb) or s.email_gate(fb, L)): fb = ""
+    if s.bad_email(L, to) or s.email_gate(to, L):
+        if not fb: continue
+        to, fb = fb, ""
     n+=1
     print(n, L["score"], L["domain"], "|", L.get("name"), "|", L.get("niche"), "|", L.get("city"), "|", to, "|", (L.get("problems") or [])[:3])
     if n>=12: break
