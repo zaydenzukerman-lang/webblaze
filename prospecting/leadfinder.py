@@ -219,10 +219,25 @@ def deep_audit(d):
             res["problems"].append(("down", 10, "site did not load on https or http (python, curl and a real browser all failed)")); return res
         else:
             res["load_unconfirmed"] = True; return res        # server answered (error / bot check / cert) or unproven: no claim
+    # 12-08 wb-7: catch hosting-default / parked pages at scrape time (same patterns sequence.site_parked uses at send time),
+    # so the desk stops listing them as email leads. No real site = same as 'did not load' -> call list via sequence.site_stale.
+    import sequence as SQ
+    pk = SQ.PARKED_RE.search(html_[:20000]) or SQ.PARKED_RE.search(final or "")     # body or a redirect to defaultwebpage.cgi
+    if not pk and SQ.FRAMESET_RE.search(html_) and len(html_.encode("utf-8")) < SQ.FRAMESET_MAX: pk = SQ.FRAMESET_RE.search(html_)
+    if pk:
+        res.update(parked=pk.group(0)[:40], final=final)
+        res["problems"].append(("down", 10, "no real website: the homepage is a hosting placeholder page (%s)" % pk.group(0)[:40])); return res
     # 12-08 wb-6 (drbradkern.net): a near-empty 200 body (parked/dying host, JS stub) gave 'no viewport' + 'no <title>'
     # claims for a page that wasn't really there. An empty page proves nothing: no claim.
     if len(re.sub(r"\s+", "", html_ or "")) < 300:
         res.update(load_unconfirmed=True, empty_body=len(html_ or "")); return res
+    # designer/agency credit emails on the page ('Website by X ... x@agency.com') are never the business's own address
+    txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html_)))).lower()
+    ce = sorted({m.group(0) for m in re.finditer(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", txt)
+                 if SQ.CREDIT_RE.search(txt[max(0, m.start() - 250):m.start()])
+                 and not (m.group(0).split("@")[1] == SQ._host(d) or (m.group(0).split("@")[1] not in SQ._FREE_ALL
+                                                                    and SQ._lab(m.group(0).split("@")[1]) == SQ._lab(SQ._host(d))))})
+    if ce: res["credit_emails"] = ce[:5]
     res.update(secs=round(secs, 1) if secs is not None else None, final=final)
     P = res["problems"]
     if not final.startswith("https://"):
@@ -682,6 +697,11 @@ def rank(args, only=None):
             best, ok = site_contact_email(r["domain"], o.get("site_emails"))
             if best: r = dict(r, email=best, other_emails=ok[1:4], email_source="printed on their site (owner crawl)")
         if o: r = resolve(r, dp, o)   # registry name/address join the evidence
+        ce = set(dp.get("credit_emails") or [])   # 12-08 wb-7: an address in a 'website by' credit is the designer's, never the lead's
+        if ce and (r.get("email") or "").strip().lower() in ce:
+            log("  %s: dropped designer-credit email %s" % (r["domain"], r["email"])); r = dict(r, email="", email_source="designer credit dropped")
+        if ce and o and (o.get("best_email") or "").strip().lower() in ce:
+            log("  %s: dropped designer-credit owner email %s" % (r["domain"], o["best_email"])); o = dict(o, best_email="")
         if o:
             hit = touched(ch, r["domain"], r.get("email"), o.get("best_email"))   # owner address can be a freemail we already emailed
             if hit and not hit[1]: log("  dropped %s: owner email already cold-emailed %s" % (r["domain"], hit[0])); continue
