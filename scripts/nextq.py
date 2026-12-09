@@ -3,9 +3,15 @@ Usage: python3 ~/webblaze/scripts/nextq.py   -> lists previews.json status + top
 import sys, re, json, os
 sys.path.insert(0, os.path.expanduser("~/webblaze/prospecting"))
 import sequence as s
+try:
+    sys.path.insert(0, os.path.join(os.path.dirname(s.__file__), "seo")); import chain_rules
+except Exception:
+    chain_rules = None
 db = s.jload(s.DB, []); have = {x["domain"] for x in db}
 sent = set(s.jload(s.LF_SENT, [])); pv = s.jload(s.PREVIEWS, {})
-pool = sorted(s.jload(s.LF_LEADS, []), key=lambda L: (L["domain"] not in pv, -L["score"]))
+# 12-09 wb-4: same order as sequence.queue() (head e94b6a4): built previews oldest-first by previews.json git add date, score breaks ties
+pva = s.preview_added(pv) if hasattr(s, "preview_added") else {}
+pool = sorted(s.jload(s.LF_LEADS, []), key=lambda L: (L["domain"] not in pv, pva.get(L["domain"], 0), -L["score"]))
 on_call = {c.get("domain") for c in s.jload(s.CALL_LIST, [])}
 print("pool", len(pool), "db", len(db), "previews", len(pv))
 for d,slug in pv.items():
@@ -14,6 +20,11 @@ for d,slug in pv.items():
 n=0
 for L in pool:
     if L["domain"] in have or L["domain"] in sent or L.get("replied"): continue
+    # 12-09 wb-4: queue() also refuses law holds, chains, and leads without a pass/call site_verify verdict
+    if hasattr(s, "law_hold") and s.law_hold(L): continue
+    sv = s.site_verify.verdict_for(L["domain"]) if hasattr(s, "site_verify") else {"verdict": "pass"}
+    if not sv or sv.get("verdict") not in ("pass", "call"): continue
+    if chain_rules and chain_rules.check(L)[0] is False: continue
     if re.search(s.SITE_SKIP_NICHE, (L.get("niche") or "").lower()): continue
     o = L.get("owner") or {}; to, fb = s.pick_to(o, L)
     if not to: continue
