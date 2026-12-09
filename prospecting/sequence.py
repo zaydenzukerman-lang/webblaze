@@ -1251,6 +1251,7 @@ if __name__ == "__main__":
     sub.add_parser("send").add_argument("--dry-run", action="store_true")
     sub.add_parser("check"); sub.add_parser("status"); sub.add_parser("test").add_argument("email")
     a = ap.parse_args()
+    if getattr(a, "dry_run", False): os.environ["SEO_CACHE_READONLY"] = "1"   # 12-09 (head ee3e): dry run writes no seo/ caches
     if a.cmd == "queue": queue(a.limit)
     elif a.cmd == "approve": approve({s.strip().lower() for s in a.skip.split(",") if s.strip()})
     elif a.cmd == "send": send(a.dry_run)

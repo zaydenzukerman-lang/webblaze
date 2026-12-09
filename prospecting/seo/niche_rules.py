@@ -68,7 +68,13 @@ def _load():
     return _cache
 
 
+def readonly():
+    """12-09 (head 1209-032200-ee3e): SEO_CACHE_READONLY=1 (dry runs / sims) = caches stay in memory, never written."""
+    return os.environ.get("SEO_CACHE_READONLY") == "1"
+
+
 def _save():
+    if readonly(): return
     with _lock:
         tmp = "%s.%d.tmp" % (CACHE, threading.get_ident())
         with open(tmp, "w") as f:
@@ -157,10 +163,11 @@ def site_text(domain, url=None, refresh=False):
                     pass
     with _lock:
         _acache[domain] = r
-        tmp = "%s.%d.tmp" % (ACACHE, threading.get_ident())
-        with open(tmp, "w") as f:
-            json.dump(_acache, f)
-        os.replace(tmp, ACACHE)
+        if not readonly():
+            tmp = "%s.%d.tmp" % (ACACHE, threading.get_ident())
+            with open(tmp, "w") as f:
+                json.dump(_acache, f)
+            os.replace(tmp, ACACHE)
     return r
 
 

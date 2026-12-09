@@ -172,6 +172,7 @@ def _site_load():
 
 
 def site_save():
+    if os.environ.get("SEO_CACHE_READONLY") == "1": return   # 12-09 (head ee3e): dry runs / sims never write the cache
     with _lock:
         tmp = "%s.%d.tmp" % (SITE_CACHE, threading.get_ident())
         json.dump(_site_load(), open(tmp, "w"), indent=0)
