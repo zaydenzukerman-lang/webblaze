@@ -764,6 +764,10 @@ def queue(limit):
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
         o = L.get("owner") or {}; to, fb = pick_to(o, L)
         if not to: continue
+        import seo_instantly
+        # 12-09 (head 1209-000407-2975, Hermes wb-0): offline lead bar BEFORE the live MX lookup, so leads that can never send
+        # (pos #21+, geo False, chain...) aren't MX-checked + gate-logged every run. to OR fb: the gate below may swap fb in.
+        if not (seo_instantly.ok_lead(L, to) or (fb and seo_instantly.ok_lead(L, fb))): continue
         if fb and email_gate(fb, L, track="seo"): fb = ""                      # 6917 gate (was mx_ok only, 12-07 Hermes wb-7)
         gz = email_gate(to, L, track="seo")
         if gz:
@@ -779,7 +783,6 @@ def queue(limit):
             log("BAD EMAIL skip %s -> %s (%s)" % (L["domain"], to, dz))
             if not fb: continue
             to, fb = fb, ""
-        import seo_instantly
         if not seo_instantly.ok_lead(L, to): continue          # same quality bar as the Instantly SEO campaign (#4-#20, real local business)
         if fb and designer_email(L, fb): fb = ""                               # 12-08 wb-2: live homepage read only for leads that pass ok_lead
         dz = designer_email(L, to)
