@@ -5,6 +5,8 @@
     12-10 hand-check: 'Hi Wiliam,' (Sunbiz typo of William) and 'Hi Mario,' (PROS Miami, sister-location LLC via a weak
     domain match) were wrong at the plain conf >= 0.8 bar; round 2: 'Hi Ohayon,' to ben@ (swapped), Little Royals and
     Sherlock (Sunbiz name 96 = a different business).
+(C) Website track: (A) OR the name is on their own site (site_greet_ok). Last names inside the business name/domain
+    never count as 'in the address' (head 1210-061010-c5aa).
 (B) No usable owner name: greet the address owner when the local-part is a plain first name (robert@, karen.smith@).
 Role inboxes like recruiting@/records@/billing@ are never chosen as a new recipient."""
 import os, re, sqlite3
@@ -35,9 +37,19 @@ def local_first(to):
     return t.title() if len(t) >= 3 and t in NAMES and t not in AMBIG and t not in GENERIC else ""
 
 
-def name_in_local(first, last, to):
+def biz_words(o, domain=""):
+    """Letters of the business name(s) + domain label: 'thomasairconditioning...' (head 1210-061010-c5aa)."""
+    o = o or {}; parts = [o.get("business"), o.get("sunbiz_name"), (domain or o.get("domain") or "").split(".")[0]]
+    return re.sub(r"[^a-z]", "", " ".join(p or "" for p in parts).lower())
+
+
+def name_in_local(first, last, to, biz=""):
+    """The owner's name is in the address. A LAST name that is also in the business name/domain doesn't count:
+    thomasairconditioninginc@ names the company, not Krisna Thomas (head 1210-061010-c5aa). Initial + last (bcristal@
+    at cristallawgroup.com) is still the owner's own address."""
     loc = re.sub(r"[^a-z]", "", (to or "").split("@")[0].lower()); f, l = (first or "").lower(), (last or "").lower()
-    return bool(loc) and ((len(f) >= 3 and f in loc) or (len(l) >= 4 and l in loc))
+    own = bool(f) and loc in (f[0] + l, l + f[0])
+    return bool(loc) and ((len(f) >= 3 and f in loc) or (len(l) >= 4 and l in loc and (l not in (biz or "") or own)))
 
 
 def likely_typo(first):
@@ -57,17 +69,29 @@ def swapped(first, last):
     likely_typo("x"); return _FN.get((first or "").upper(), 0) < 20 and _FN.get((last or "").upper(), 0) >= 200
 
 
-def owner_greet_ok(o, to):
+def owner_greet_ok(o, to, domain=""):
     """(A) True = the owner's first name may greet this address."""
     o = o or {}; f = (o.get("owner_first") or "").strip()
     if not f: return False
-    if name_in_local(f, o.get("owner_last"), to): return True
+    if name_in_local(f, o.get("owner_last"), to, biz_words(o, domain)): return True
     if (o.get("match_confidence") or 0) < 0.8: return False
     if local_first(to): return False          # ben@ with owner 'Ohayon Ben': the address names its reader -> (B) greets them
     if swapped(f, o.get("owner_last")): return False
     if o.get("source") == "both": return True
     ev = o.get("match_evidence") or ""       # 12-10 round 2: 'Sherlock Homes Inspection Group' (96, no address) = a different company
     return (o.get("source") == "sunbiz" and bool(re.match(r"name:.* 100 \+.*(zip|street)", ev)) and not likely_typo(f))
+
+
+def name_on_site(o):
+    """ownerfinder read the owner's name off the business's own site (source website/both)."""
+    return bool((o or {}).get("owner_first")) and (o or {}).get("source") in ("website", "both")
+
+
+def site_greet_ok(o, to, domain=""):
+    """Website track (head 1210-061010-c5aa): greet the owner by name only if rule (A) passes OR the name is printed on
+    their own site. A registry-only name ('Hi Jorge,' from a 97 match to K P Roofing Masters LLC) -> 'Hi,'.
+    An address that is someone else's first name (tatiana@) never gets the site owner's name."""
+    return owner_greet_ok(o, to, domain) or (name_on_site(o) and not local_first(to))
 
 
 def better_to(o, old, domain, site, role_re):

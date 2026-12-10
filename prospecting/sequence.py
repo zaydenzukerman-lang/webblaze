@@ -182,7 +182,7 @@ def name_mismatch(L):
 def greet_first(L):
     """First name for "Hi X," or "" (-> "Hi,") when missing or it doesn't match the address.
     head 1210-034638-95a1 (B): no usable owner name -> greet the address owner if the local-part is a plain first name (robert@)."""
-    f = "" if name_mismatch(L) else (L.get("owner_first") or "").strip()
+    f = "" if name_mismatch(L) or L.get("greet_ok") is False else (L.get("owner_first") or "").strip()   # c5aa: site track rule
     return f or greet_rules.local_first(L.get("to"))
 
 
@@ -787,7 +787,8 @@ def queue(limit):
         rec = dict(domain=L["domain"], business=biz[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""),
                    niche=L.get("niche", ""), city=L.get("city", ""), phone=L.get("phone", ""), problems=L.get("problems", []), score=L["score"],
-                   status="approved", steps=[], created=now(), notes="", slug=pv.get(L["domain"], ""))   # Zayden 10-14: send without an approval step
+                   status="approved", steps=[], created=now(), notes="", slug=pv.get(L["domain"], ""),   # Zayden 10-14: send without an approval step
+                   greet_ok=greet_rules.site_greet_ok(o, to, L["domain"]))   # head 1210-061010-c5aa: registry-only names -> "Hi,"
         db.append(rec); added.append(rec); used_to |= {to.strip().lower(), (fb or "").strip().lower()} - {""}
         if ok_: used_owner.add(ok_)
         if len(added) >= limit: break
@@ -833,7 +834,7 @@ def queue(limit):
         if tz: log("TOWN HOLD skip %s (%s) -> seo/town_hold.json for hand review" % (L["domain"], tz)); continue
         if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
         if fb and fb.strip().lower() in used_to: fb = ""
-        gok = greet_rules.owner_greet_ok(o, to)                               # 95a1 (A): a wrong name is worse than "Hi,"
+        gok = greet_rules.owner_greet_ok(o, to, L["domain"])                             # 95a1 (A): a wrong name is worse than "Hi,"
         rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", "") if gok else "", owner_last=o.get("owner_last", "") if gok else "",
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""), niche=L.get("niche", ""), city=L.get("city", ""),
                    query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), place_id=L.get("place_id", ""), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
