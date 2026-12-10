@@ -307,7 +307,9 @@ def _draft(L, step):
 <p style="margin:0 0 4px"><b>And there's still a 30-day money-back guarantee. Pick any time that works for you:</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {(biz + "'s site") if real else "your site"} to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nAnd there's still a 30-day money-back guarantee.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
+        # 12-10 (head 1210-122501-d065): the plain-text bump now carries the preview link like the HTML part (it used to say only "the offer still stands")
+        lead = ("Bumping this in case it got buried. The new site I built for you is still up here: %s. Nothing to pay until it's live." % url) if url else ("Bumping this in case it got buried. The offer still stands: a quick call, you tell me what you want %s to do, I build it and send you a video walkthrough. Nothing to pay until it's live." % ((biz + "'s site") if real else "your site"))
+        text = f"{hi}\n\n{lead}\n\nAnd there's still a 30-day money-back guarantee.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
     else:
         subject = None
         body = f"""<p {P}>{hi}</p>
