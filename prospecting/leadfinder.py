@@ -620,9 +620,41 @@ def site_contact_email(domain, site_emails):
 
 
 # ---------- main flows ----------
+DESK_RECHECK = 30   # head 1210-120352-b022: cached desk leads re-audited per run (~81 on the desk -> whole desk every ~3 days, < a week)
+def refresh_desk_claims(deep_cache, n=DESK_RECHECK):
+    """Head 1210-120352-b022 (DESK STALE CLAIMS): desk audits were cached forever, so a fixed site kept its old claim (12-10:
+    southfloridaautorecovery 'won't load' loaded, lightchiropracticcare 'slow' was fast, captbrianpoolandspa's 2023 footer was
+    updated). Each run re-audits the n oldest-audited desk leads with claim_check (same rules as the send-time step-0 check):
+      ok / gone / none -> today's full audit replaces the cache entry (stamped 'audited'); this same rank run then re-scores it
+                          and site_verify re-checks any changed claim set in a browser. A gone headline usually drops the lead off
+                          the desk (no real problem left); a never-emailed desk lead is NOT put on the call list.
+      unverified       -> old entry kept, the failed date is noted, it stays oldest so it is first in line next run.
+    Warm repliers (replied) are skipped. Writes only into deep_cache (saved by rank, not in --dry-run)."""
+    import claim_check
+    desk = [L for L in jload(LEADS, []) if L["domain"] in deep_cache and not L.get("replied")]
+    desk.sort(key=lambda L: deep_cache[L["domain"]].get("audited", ""))     # never stamped = oldest
+    todo = desk[:n]
+    if not todo: return
+    log("desk claim re-check: %d of %d cached desk leads (oldest-audited first)" % (len(todo), len(desk)))
+    stamp = datetime.now().isoformat(timespec="seconds"); tally = {}
+    with ThreadPoolExecutor(8) as ex:
+        for L, r in zip(todo, ex.map(lambda L: claim_check.check(L["domain"], L.get("problems") or [], audit_none=True), todo)):
+            d, v = L["domain"], r["verdict"]; tally[v] = tally.get(v, 0) + 1
+            if v == "unverified":
+                e = deep_cache[d]; e["claim_unverified"] = sorted(set(e.get("claim_unverified", []) + [stamp[:10]]))
+                log("  CLAIM UNVERIFIED %s: %s (cache kept, first in line next run)" % (d, r["why"][:90])); continue
+            fresh = dict(r["fresh"], audited=stamp)
+            if "facts" not in fresh and "facts" in deep_cache[d]: fresh["facts"] = deep_cache[d]["facts"]
+            deep_cache[d] = fresh
+            if v == "gone": log("  CLAIM GONE %s: %s (fresh audit: %s)" % (d, r["why"][:90], ",".join(k for k, _, _ in fresh.get("problems", [])) or "no problems"))
+            elif r["dropped"]: log("  CLAIM DROPPED %s: %s still true, %s gone" % (d, r["headline"], ",".join(r["dropped"])))
+    log("desk claim re-check: %s" % ", ".join("%s %d" % kv for kv in sorted(tally.items())))
+
+
 def rank(args, only=None):
     P = pool(); sent, desk, previews, bl = exclusions(); pinned = approved_previews()
     cache = site_audit.load_cache(); deep_cache = jload(DEEP, {})
+    if only is None: refresh_desk_claims(deep_cache)
     rows = []
     for d, r in P.items():
         if only is not None and d not in only: continue
@@ -662,7 +694,7 @@ def rank(args, only=None):
     todo = [r["domain"] for r in top if r["domain"] not in deep_cache or args.refresh]
     log("deep-auditing %d sites (%d cached)" % (len(todo), len(top) - len(todo)))
     def timed(d):
-        t = time.time(); r = deep_audit(d); dt = time.time() - t
+        t = time.time(); r = deep_audit(d); dt = time.time() - t; r["audited"] = datetime.now().isoformat(timespec="seconds")
         if dt > 20: log("  slow audit %.0fs %s" % (dt, d))
         return r
     with ThreadPoolExecutor(16) as ex:

@@ -891,6 +891,53 @@ def recheck_rank(x, dry=False):
     return True
 
 
+CLAIM_HOLD_DAYS = 2   # head 1210-120352-b022: a claim that could not be checked on this many send days -> call list
+def claim_recheck(due, dry=False):
+    """Head 1210-120352-b022 (Garbo 1d92): site problems drift (12-10 re-audit: 3 desk leads' headline problems were gone).
+    Right before drafting, every SITE-track FIRST email (step 0) in today's final list gets a live re-audit (claim_check.py,
+    the same rules the 06:00 leadfinder desk re-check uses). Only the day's new site sends are audited; a lead taken out
+    leaves its slot empty today. Follow-ups, the SEO track, caps and greetings are untouched.
+      ok         -> sent, citing only the claims that still hold, with today's evidence (gone side lines are dropped)
+      gone       -> not sent: status 'skipped', 'CLAIM GONE', call list (headline gone, or no real problem line left)
+      unverified -> not sent today ('CLAIM UNVERIFIED', audit could not run after 1 retry); tried again next send day,
+                    the 2nd held send day -> 'skipped' + call list. We never send a claim we could not check that day.
+      none       -> the email cites no problem ('Quick question about ...'): nothing to check, sent as before.
+    -> (due, changed)"""
+    import claim_check
+    from concurrent.futures import ThreadPoolExecutor
+    sys.modules.setdefault("sequence", sys.modules[__name__])   # leadfinder.deep_audit imports sequence: reuse this module
+    todo = [x for x, n in due if n == 0 and (x.get("kind") or "site") != "seo"]
+    if not todo: return due, False
+    nowdt = datetime.now(); today = nowdt.strftime("%Y-%m-%d")
+    with ThreadPoolExecutor(4) as ex: res = dict(zip([x["domain"] for x in todo], ex.map(lambda x: claim_check.check(x["domain"], x.get("problems") or [], now=nowdt), todo)))
+    out, changed = [], False
+    for x, n in due:
+        if n != 0 or (x.get("kind") or "site") == "seo": out.append((x, n)); continue
+        r = res[x["domain"]]; v = r["verdict"]
+        if v == "none": log("CLAIM NONE %s: no problem claim, sent as before" % x["domain"]); out.append((x, n)); continue
+        if v == "ok":
+            log("CLAIM OK %s: %s%s" % (x["domain"], r["headline"], " (dropped %s)" % ",".join(r["dropped"]) if r["dropped"] else ""))
+            if not dry: x["problems"] = r["problems"]; x["claim_checked"] = now(); x.pop("claim_unverified", None); changed = True
+            out.append((x, n)); continue
+        if v == "gone":
+            log("CLAIM GONE %s: %s -> skipped + call list" % (x["domain"], r["why"]))
+            if not dry:
+                x["status"] = "skipped"; x["notes"] = ((x.get("notes") or "") + " | CLAIM GONE %s: %s" % (today, r["why"])).strip(" |")
+                to_call_list(dict(x, name=x.get("business")), "CLAIM GONE: %s (cold email not sent)" % r["why"]); changed = True
+            continue
+        days = sorted(set((x.get("claim_unverified") or []) + [today]))
+        if len(days) >= CLAIM_HOLD_DAYS:
+            log("CLAIM UNVERIFIED %s: %s, held %d send days -> skipped + call list" % (x["domain"], r["why"], len(days)))
+            if not dry:
+                x["claim_unverified"] = days; x["status"] = "skipped"
+                x["notes"] = ((x.get("notes") or "") + " | CLAIM UNVERIFIED %s: %d send days" % (today, len(days))).strip(" |")
+                to_call_list(dict(x, name=x.get("business")), "CLAIM UNVERIFIED %d send days: %s" % (len(days), r["why"])); changed = True
+        else:
+            log("CLAIM UNVERIFIED %s: %s -> held to next send day" % (x["domain"], r["why"]))
+            if not dry: x["claim_unverified"] = days; changed = True
+    return out, changed
+
+
 def build_approve(db):
     q = [x for x in db if x["status"] in ("queued", "approved") and not x["steps"]]
     cards = ""
@@ -1228,6 +1275,8 @@ def send(dry):
         fu = fu[:max(0, TOTAL_CAP - sent_today)]
         room_total = max(0, TOTAL_CAP - sent_today - len(fu))
         due = fu + [d for d in due if d[1] == 0][:min(room_total, max(0, NEW_CAP - new_today))]
+    due, ch = claim_recheck(due, dry)                            # head 1210-120352-b022: step-0 site claims re-audited live
+    if ch and not dry: jsave(DB, db)
     room = len(due)
     log("due: %d (step0 %d, followups %d); sent today %d; cap room %d" % (len(due), sum(1 for _, n in due if n == 0), sum(1 for _, n in due if n), sent_today, room))
     for L, n in due:   # head 12-07: greeting name that doesn't match the address -> sent as "Hi," and logged for review
