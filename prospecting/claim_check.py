@@ -21,6 +21,7 @@ from datetime import datetime
 # Same order sequence.problem_lines() picks the subject line from. Kinds outside this list (oldbuilder) never make a line.
 ORDER = ("hacked", "cert", "insecure", "down", "placeholder", "localfile", "mobile", "outdated", "brokenimg", "title", "slow")
 RETRY_SECS = 30
+BROWSER_KINDS = ("brokenimg", "placeholder")   # claims site_verify confirmed in a real browser at queue time
 
 
 def _year(ev):
@@ -62,8 +63,23 @@ def _audit(domain):
     return fresh, ""
 
 
-def check(domain, problems, now=None, sleep=None, audit_none=False):
-    """audit_none=True (desk refresh): still run the audit for a lead with no claim, so the cache gets today's audit."""
+def _browser_read(domain):
+    """One headless Chromium look (own playwright per call: check() runs in worker threads). -> (br dict or None, error or '')"""
+    try:
+        from playwright.sync_api import sync_playwright
+        import site_verify
+        with sync_playwright() as p:
+            b = p.chromium.launch(headless=True)
+            try: br = site_verify.browser_read(b, domain, want_images=True, want_placeholder=True)
+            finally: b.close()
+    except Exception as e: return None, "browser error: %s" % (str(e).splitlines() or [type(e).__name__])[0][:100]
+    if not br.get("loaded"): return br, "page did not load in the browser (%s)" % (br.get("error") or "no response")[:80]
+    return br, ""
+
+
+def check(domain, problems, now=None, sleep=None, audit_none=False, browser=True):
+    """audit_none=True (desk refresh): still run the audit for a lead with no claim, so the cache gets today's audit.
+    browser=False skips the real-browser re-confirm of brokenimg/placeholder (tests only)."""
     now = now or datetime.now()
     hl = headline(problems, now)
     base = dict(verdict="", problems=list(problems or []), dropped=[], headline=hl, why="", fresh=None)
@@ -92,8 +108,28 @@ def check(domain, problems, now=None, sleep=None, audit_none=False):
     for k, p, e in problems:
         if k in fk: kept.append(list(fk[k]))      # today's evidence (a footer year or load time can change)
         else: dropped.append(k)
+    bwhy = {}
+    if browser and any(k in BROWSER_KINDS for k, _, _ in kept):
+        # 12-10 wb-5: deep_audit's broken-image test is a plain HEAD on any <img>, and its placeholder test is a regex on raw HTML.
+        # Both were confirmed in a real browser at queue time (site_verify), so re-confirm them the same way here.
+        # condos305: the 12-08 browser-seen broken image loads now, but HEAD found a DIFFERENT 404 <img> nobody can see
+        # (logo_bg.jpg) and the plain check said 'ok' -> the email would cite an image a visitor never sees.
+        br, berr = _browser_read(domain)
+        if berr:
+            if any(k == hl for k, _, _ in kept if k in BROWSER_KINDS):
+                return dict(base, verdict="unverified", why="browser check failed (%s)" % berr)
+            dropped += [k for k, _, _ in kept if k in BROWSER_KINDS]; kept = [x for x in kept if x[0] not in BROWSER_KINDS]
+        else:
+            import site_verify
+            bk, bd = site_verify.recheck_problems(dict(domain=domain, problems=[x for x in kept if x[0] in BROWSER_KINDS]), br)
+            cant = [x for x in bd if "can't confirm" in x[3]]
+            if any(x[0] == hl for x in cant): return dict(base, verdict="unverified", why="browser: %s" % cant[0][3])
+            ev = {x[0]: x for x in bk}
+            dropped += [x[0] for x in bd]
+            for x in bd: fk.pop(x[0], None); bwhy[x[0]] = x[3]
+            kept = [list(ev[x[0]]) if x[0] in ev else x for x in kept if x[0] not in BROWSER_KINDS or x[0] in ev]
     hl_new = headline(kept, now)
     if hl_new != hl:
-        gone = "%s no longer true" % hl if hl not in fk else "%s changed (%s)" % (hl, fk[hl][2][:60])
+        gone = "%s no longer true (%s)" % (hl, bwhy[hl]) if hl in bwhy else "%s no longer true" % hl if hl not in fk else "%s changed (%s)" % (hl, fk[hl][2][:60])
         return dict(base, verdict="gone", problems=kept, dropped=dropped, why=gone + ("; real lines left: %s" % ",".join(real_kinds(kept, now)) if real_kinds(kept, now) else ""))
     return dict(base, verdict="ok", problems=kept, dropped=dropped, why="dropped " + ",".join(dropped) if dropped else "all claims hold")
