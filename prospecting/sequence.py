@@ -28,7 +28,10 @@ CAL = "https://calendly.com/zayden-webblaze/30min"
 SEO_SHARE = 4             # 12-07: restored after Instantly dedupe (instantly_hit/hold_instantly_dupes); sim showed 0 overlap
 DAILY_CAP = 10            # raise to 20 once a business mailing address is in the footer (CAN-SPAM)
 SITE_CAP = 4              # head 12-07 (1207-183608): NEW site-track first emails/day. zayden@webblaze.io is the only inbox.
-                          # Ramp +2/day per week ONLY if bounces stay under 2% and no spam blocks. SEO = SEO_SHARE; follow-ups uncapped.
+                          # Ramp +2/day per week ONLY if bounces stay under 2% and no spam blocks. SEO = SEO_SHARE; totals = TOTAL_CAP.
+TOTAL_CAP = 16            # head 1210-031323-3746: FULL-cap days send at most this many emails in total. Follow-ups go first
+                          # (hot leads, then oldest due); new first emails fill what is left, up to NEW_CAP. Half-cap days unchanged.
+NEW_CAP = 8               # head 1210-031323-3746: max NEW first emails on a full day (on top of SITE_CAP/SEO_SHARE/DAILY_CAP)
 SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-07 (1207-183608): attorney/law-office leads held off the site track
 
 # head 12-08 (1208-142502-6917): sending was paused 12-08 for 4 bounces in a week (6.6%). Restart at HALF volume for the
@@ -1186,7 +1189,7 @@ def send(dry):
             if x.get("no_followup"): continue   # 12-07: wrong-niche step 0 (Hermes) -> stays 'sent' so replies are still caught, but no follow-ups
             n = len(x["steps"]); t0 = datetime.fromisoformat(x["steps"][0]["sent_at"])
             if n in STEP_DAYS and datetime.now() >= t0 + timedelta(days=STEP_DAYS[n]): due.append((x, n))
-    # Follow-ups are never capped (they're replies in an existing thread, a handful a day); the cap only limits NEW emails.
+    # Follow-ups: first in line under TOTAL_CAP on full days (head 1210-031323-3746), counted inside DAILY_CAP on half days; the other caps limit NEW emails.
     # Order: hot-lead follow-ups, other follow-ups, then new emails with a preview, then new without.
     due.sort(key=lambda t: (t[1] == 0, t[0].get("score", 0) < 99, not preview_url(t[0])))
     # reserve SEO_SHARE of today's new-email slots for SEO-track leads
@@ -1209,6 +1212,13 @@ def send(dry):
     room_new = max(0, daily_cap - new_today)
     due = [d for d in due if d[1] != 0] + [d for d in due if d[1] == 0][:room_new]
     if cap_fu: due = due[:max(0, daily_cap - sent_today)]        # 6917 half-volume days: the cap counts follow-ups too (follow-ups first)
+    else:   # head 1210-031323-3746: full days send at most TOTAL_CAP. Follow-ups first (hot leads, then oldest due); new first
+            # emails fill what is left, max NEW_CAP. Overflow waits a day. A Monday with 0 new beats a queue that never empties.
+        fu_due = lambda t: datetime.fromisoformat(t[0]["steps"][0]["sent_at"]) + timedelta(days=STEP_DAYS[t[1]])
+        fu = sorted([d for d in due if d[1] != 0], key=lambda t: (t[0].get("score", 0) < 99, fu_due(t)))
+        fu = fu[:max(0, TOTAL_CAP - sent_today)]
+        room_total = max(0, TOTAL_CAP - sent_today - len(fu))
+        due = fu + [d for d in due if d[1] == 0][:min(room_total, max(0, NEW_CAP - new_today))]
     room = len(due)
     log("due: %d (step0 %d, followups %d); sent today %d; cap room %d" % (len(due), sum(1 for _, n in due if n == 0), sum(1 for _, n in due if n), sent_today, room))
     for L, n in due:   # head 12-07: greeting name that doesn't match the address -> sent as "Hi," and logged for review

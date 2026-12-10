@@ -1,0 +1,32 @@
+module: sequence | TOTAL_CAP = 16 | NEW_CAP = 8
+2026-12-10 Thu  new 0 + follow-ups 5 = 5
+2026-12-11 Fri  new 0 + follow-ups 5 = 5
+2026-12-14 Mon  new 5 + follow-ups 11 = 16
+2026-12-15 Tue  new 8 + follow-ups 0 = 8
+2026-12-16 Wed  new 8 + follow-ups 8 = 16
+2026-12-17 Thu  new 8 + follow-ups 7 = 15
+2026-12-18 Fri  new 8 + follow-ups 8 = 16
+2026-12-21 Mon  new 0 + follow-ups 16 = 16
+2026-12-22 Tue  new 0 + follow-ups 16 = 16
+2026-12-23 Wed  new 3 + follow-ups 13 = 16
+2026-12-24 Thu  new 8 + follow-ups 8 = 16
+2026-12-25 Fri  new 8 + follow-ups 8 = 16
+2026-12-28 Mon  new 0 + follow-ups 16 = 16
+2026-12-29 Tue  new 8 + follow-ups 3 = 11
+2026-12-30 Wed  new 4 + follow-ups 3 = 7
+2026-12-31 Thu  new 4 + follow-ups 8 = 12
+2027-01-01 Fri  new 0 + follow-ups 16 = 16
+2027-01-04 Mon  new 4 + follow-ups 8 = 12
+2027-01-05 Tue  new 4 + follow-ups 8 = 12
+2027-01-06 Wed  new 4 + follow-ups 4 = 8
+2027-01-07 Thu  new 4 + follow-ups 8 = 12
+2027-01-08 Fri  new 4 + follow-ups 4 = 8
+follow-up slip (send days):  {0: 138, 1: 44, 2: 1}
+    (2, 'toyokingsusedparts.com', 2, '2026-12-10', '2026-12-14')
+    (1, 'wowlaser.com', 1, '2026-12-21', '2026-12-22')
+    (1, 'us1autoparts.com', 2, '2026-12-10', '2026-12-11')
+    (1, 'trustartitle.com', 2, '2026-12-15', '2026-12-16')
+    (1, 'trustartitle.com', 1, '2026-12-11', '2026-12-14')
+    (1, 'tribuianilaw.com', 2, '2026-12-22', '2026-12-23')
+still waiting after 2027-01-08 : 0 []
+files unchanged: True []
