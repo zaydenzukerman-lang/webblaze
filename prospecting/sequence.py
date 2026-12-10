@@ -472,10 +472,22 @@ def designer_email(L, addr):
     url = L.get("website") or "https://" + L["domain"]
     if url not in _PAGE:
         import urllib.request
+        # 12-10 (head 1210-121237-f892, Hermes 410e): send real browser headers (glinskycpa/kwalandoliva answer a UA-only request
+        # with an EMPTY 202, which used to pass silently), and fall back to http:// when https fails: the 'insecure' leads
+        # (smilemiami, statiacpa, lrmcpa...) have no working https, so every check on them was 'no verdict'. An empty body is a
+        # failed fetch, not a pass. https gets 10 s before the http retry, so an http-only lead costs ~10 s, not 25.
+        def _get(u, t):
+            h = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36",
+                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "en-US,en;q=0.9"}
+            r = urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=t, context=__import__("ssl")._create_unverified_context())
+            b = r.read(8_000_000).decode("utf-8", "ignore")
+            if not b.strip(): raise ValueError("empty body (HTTP %s)" % r.status)
+            return r, b
         try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131 Safari/537.36"})
-            resp = urllib.request.urlopen(req, timeout=25, context=__import__("ssl")._create_unverified_context())
-            raw = resp.read(8_000_000).decode("utf-8", "ignore")
+            if not url.startswith("https://"): resp, raw = _get(url, 25)
+            else:
+                try: resp, raw = _get(url, 10)
+                except Exception: resp, raw = _get("http://" + url[len("https://"):], 25)
             _RAW[url] = "<!-- final-url: %s -->\n" % resp.geturl() + raw      # an HTTP redirect to defaultwebpage.cgi counts too
             _PAGE[url] = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", raw)))).lower()
         except Exception as e:
