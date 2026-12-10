@@ -1,6 +1,7 @@
 """Next preview targets: sendable sequence-pool leads (not in sequence db, not sent, not opted out, live site not stale).
-Usage: python3 ~/webblaze/scripts/nextq.py   -> lists previews.json status + top 12 targets. Daily previews pick BELOW the top 4."""
+Usage: python3 ~/webblaze/scripts/nextq.py   -> lists previews.json status + top 12 targets (nextq.py 30 = top 30; built ones end with BUILT). Daily previews pick BELOW the top 4."""
 import sys, re, json, os
+LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 12  # 12-10 head: nextq.py 30 for a deeper list
 sys.path.insert(0, os.path.expanduser("~/webblaze/prospecting"))
 import sequence as s
 try:
@@ -41,5 +42,5 @@ for L in pool:
         if not fb: continue
         to, fb = fb, ""
     n+=1
-    print(n, L["score"], L["domain"], "|", L.get("name"), "|", L.get("niche"), "|", L.get("city"), "|", to, "|", (L.get("problems") or [])[:3])
-    if n>=12: break
+    print(n, L["score"], L["domain"], "|", L.get("name"), "|", L.get("niche"), "|", L.get("city"), "|", to, "|", (L.get("problems") or [])[:3], "| BUILT" if L["domain"] in pv else "")
+    if n>=LIMIT: break
