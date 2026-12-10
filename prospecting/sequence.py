@@ -75,6 +75,7 @@ SIG_IMG = SIG
 SIG_TEXT = SIG.split("<tr>", 1)[0] + "<tr>\n" + SIG.split("</td>\n", 1)[1]     # same block minus the photo cell
 SIG_MIN_TEXT = 900      # visible characters needed for the photo signature (calibrated on SpamAssassin: A step 0 = 1121 -> 0 points; follow-ups 350-530 and B 706 -> 1.0-1.3)
 import site_verify  # head 12-08 (1208-104945-5647): site-track verdict cache (leadfinder/site_verify.json)
+sys.path.insert(0, os.path.join(HERE, "seo")); import greet_rules   # head 1210-034638-95a1: who we greet + owner-address rules
 
 
 def jload(p, d):
@@ -179,8 +180,10 @@ def name_mismatch(L):
 
 
 def greet_first(L):
-    """First name for "Hi X," or "" (-> "Hi,") when missing or it doesn't match the address."""
-    return "" if name_mismatch(L) else (L.get("owner_first") or "").strip()
+    """First name for "Hi X," or "" (-> "Hi,") when missing or it doesn't match the address.
+    head 1210-034638-95a1 (B): no usable owner name -> greet the address owner if the local-part is a plain first name (robert@)."""
+    f = "" if name_mismatch(L) else (L.get("owner_first") or "").strip()
+    return f or greet_rules.local_first(L.get("to"))
 
 
 PUBLIC = os.path.join(HERE, "..", "public"); PREVIEWS = os.path.join(DIR, "previews.json")   # {domain: slug}
@@ -793,7 +796,9 @@ def queue(limit):
     for L in jload(os.path.join(HERE, "seo", "leads.json"), []):
         if seo_room <= 0: break
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
-        o = L.get("owner") or {}; to, fb = pick_to(o, L)
+        o = L.get("owner") or {}; to, fb = pick_to(dict(o, best_email=""), L)   # 95a1: owner address only via greet_rules.better_to
+        bt = greet_rules.better_to(o, to, L["domain"], site_emails(L) | set(o.get("site_emails") or []), ROLE_LOCAL)
+        if bt: to, fb = bt, (to or "")                                        # info@ -> jsloto@ (owner's own, printed on their site)
         if not to: continue
         import seo_instantly
         # 12-09 (head 1209-000407-2975, Hermes wb-0): offline lead bar BEFORE the live MX lookup, so leads that can never send
@@ -828,7 +833,8 @@ def queue(limit):
         if tz: log("TOWN HOLD skip %s (%s) -> seo/town_hold.json for hand review" % (L["domain"], tz)); continue
         if to.strip().lower() in used_to: log("SHARED INBOX skip %s -> %s" % (L["domain"], to)); continue   # 12-08 Hermes wb-3
         if fb and fb.strip().lower() in used_to: fb = ""
-        rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", ""), owner_last=o.get("owner_last", ""),
+        gok = greet_rules.owner_greet_ok(o, to)                               # 95a1 (A): a wrong name is worse than "Hi,"
+        rec = dict(domain=L["domain"], kind="seo", business=(L.get("maps_name") or L.get("name") or o.get("sunbiz_name") or L["domain"])[:60], owner_first=o.get("owner_first", "") if gok else "", owner_last=o.get("owner_last", "") if gok else "",
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""), niche=L.get("niche", ""), city=L.get("city", ""),
                    query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), place_id=L.get("place_id", ""), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
         if L.get("rank_recheck"): rec["rank_recheck"] = L["rank_recheck"]   # 12-07: stale staged rank -> live re-pull in send() before drafting
