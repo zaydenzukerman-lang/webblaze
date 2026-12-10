@@ -256,6 +256,8 @@ def draft(L, step):
     return subject, body, text
 
 def _draft(L, step):
+    # 12-10 (head 1210-120319-2a4a): NO free-first-month offer anymore (pricing since 12-07: Maps $497/mo, 30-day money-back).
+    # Arm A keeps the call ask + money-back only: no prices, no deadline. Arm B never had an offer.
     first = greet_first(L); hi = "Hi %s," % first if first else "Hi,"
     real = biz_name(L); biz = real or "your business"     # never a bare domain / cut-off name (head 12-07)
     subj, line = problem_lines(L)
@@ -269,10 +271,10 @@ def _draft(L, step):
 <p {P}>So I rebuilt it for you for free, using your own text and photos. Click the picture to see it:</p>
 <p style="margin:0 0 16px"><a href="{url}" target="_blank"><img src="{url}email-preview.jpg" alt="Your new website: click to open" width="560" style="width:560px;max-width:100%;height:auto;border:1px solid #ddd;border-radius:8px;display:block"></a></p>
 <p {P}>I'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.</p>
-<p style="margin:0 0 4px"><b>If you book this week, your first month of Google Maps is on me.</b></p>
+<p style="margin:0 0 4px"><b>Pick any time that works for you:</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own text and photos. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+        text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own text and photos. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
     elif step == 0 and ab_variant(L) == "B":
         subject = ("%s, %s" % (first, subj[0].lower() + subj[1:])) if first else subj      # same subject as A: the test is the body
         who = html.escape(biz) if real else "you"
@@ -294,18 +296,18 @@ def _draft(L, step):
 <p {P}>{html.escape(line)}</p>
 <p {P}>I'm a teenager who builds websites for South Florida businesses. I'd like to build {(html.escape(biz) + ' a new version of the site') if real else 'you a new version of your site'}, using your own photos and wording, so you can see exactly what you'd get before deciding anything.</p>
 <p {P}>Here's how it works: on a quick call you tell me what you want the site to do. Then I build it and send you a short video walking you through it. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.</p>
-<p style="margin:0 0 4px"><b>If you book this week, your first month of Google Maps is on me.</b></p>
+<p style="margin:0 0 4px"><b>Pick any time that works for you:</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\n{line}\n\nI'm a teenager who builds websites for South Florida businesses. I'd like to build {(biz + ' a new version of the site') if real else 'you a new version of your site'}, using your own photos and wording, so you can see exactly what you'd get before deciding anything.\n\nHere's how it works: on a quick call you tell me what you want the site to do. Then I build it and send you a short video walking you through it. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nIf you book this week, your first month of Google Maps is on me.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+        text = f"{hi}\n\n{line}\n\nI'm a teenager who builds websites for South Florida businesses. I'd like to build {(biz + ' a new version of the site') if real else 'you a new version of your site'}, using your own photos and wording, so you can see exactly what you'd get before deciding anything.\n\nHere's how it works: on a quick call you tell me what you want the site to do. Then I build it and send you a short video walking you through it. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
     elif step == 1:
         subject = None  # same thread
         body = f"""<p {P}>{hi}</p>
 <p {P}>{("Bumping this in case it got buried. The new site I built for you is still up here: <a href=\"%s\">%s</a>. Nothing to pay until it's live." % (url, url.replace("https://", ""))) if url else ("Bumping this in case it got buried. The offer still stands: a quick call, you tell me what you want %s to do, I build it and send you a video walkthrough. Nothing to pay until it's live." % (html.escape(biz + "'s site") if real else "your site"))}</p>
-<p style="margin:0 0 4px"><b>Your first month of Google Maps is still on me if you book by Friday.</b></p>
+<p style="margin:0 0 4px"><b>And there's still a 30-day money-back guarantee. Pick any time that works for you:</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {(biz + "'s site") if real else "your site"} to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nYour first month of Google Maps is still on me if you book by Friday.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
+        text = f"{hi}\n\nBumping this in case it got buried. The offer still stands: a quick call, you tell me what you want {(biz + "'s site") if real else "your site"} to do, I build it and send you a video walkthrough. Nothing to pay until it's live.\n\nAnd there's still a 30-day money-back guarantee.\n\nBook a call: {CAL}\n\nThanks,\nZayden"
     else:
         subject = None
         body = f"""<p {P}>{hi}</p>
