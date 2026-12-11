@@ -15,9 +15,17 @@ pva = s.preview_added(pv) if hasattr(s, "preview_added") else {}
 pool = sorted(s.jload(s.LF_LEADS, []), key=lambda L: (L["domain"] not in pv, pva.get(L["domain"], 0), -L["score"]))
 on_call = {c.get("domain") for c in s.jload(s.CALL_LIST, [])}
 print("pool", len(pool), "db", len(db), "previews", len(pv))
+unsent = []
 for d,slug in pv.items():
     r = next((x for x in db if x["domain"]==d), None)
-    print(" PV", d, slug, "db-status:", r and r["status"], "steps:", r and len(r.get("steps",[])))
+    # 12-11 wb-3: 'approved' = already queued in leads.json (steps 0), waiting for a send slot -- NOT dropped by a gate.
+    # Queued leads never appear in the target list below (that list = leads queue() could still pick).
+    tag = " QUEUED (waits for a send slot)" if r and r["status"] == "approved" else ""
+    if (not r or r["status"] == "approved") and d not in sent and d not in on_call: unsent.append(d)   # call-list leads never get the email
+    print(" PV", d, slug, "db-status:", r and r["status"], "steps:", r and len(r.get("steps",[])), tag)
+# pace rule (ROLE): more than 8 unsent previews = build none, polish instead
+print("UNSENT previews: %d (queued %d) -> %s" % (len(unsent), sum(1 for x in db if x["domain"] in unsent and x["status"] == "approved"),
+      "PACE RULE: build none" if len(unsent) > 8 else "ok to build"))
 n=0
 for L in pool:
     if L["domain"] in have or L["domain"] in sent or L.get("replied"): continue
