@@ -97,6 +97,11 @@ def check(domain, problems, now=None, sleep=None, audit_none=False, browser=True
         if hl == "down" and fresh is not None and fresh.get("load_unconfirmed") and not fresh.get("http_error") and net_ok():
             return dict(base, verdict="ok", why="site still does not load (%s)" % why)
         return dict(base, verdict="unverified", why=why)
+    if "down" in fk and hl != "down":
+        # 12-11 Hermes wb-1: the site did not load today (roofing-masters: python, curl and a real browser all failed), so a stored
+        # placeholder/old-footer/etc. claim was NOT checked, not disproven. Treat it as 'unverified' (held, retried next send day,
+        # call list after CLAIM_HOLD_DAYS) instead of 'gone' (skipped for good on a one-day outage).
+        return dict(base, verdict="unverified", why="site did not load today, %s claim not checked (%s)" % (hl, fk["down"][2][:60]))
     if any(k == "slow" for k, _, _ in problems):
         # one timing flaps (lightchiropracticcare: fast, fast, then 6 s on 12-10). Same rule as site_verify at queue time:
         # re-time 3x and keep 'slow' only if the MEDIAN is >= SLOW_SECS, whatever the single audit fetch said.
