@@ -871,7 +871,11 @@ def queue(limit):
 
 
 RECHECK_MAX = 8      # live Maps re-pulls per run (each is one headless browser search, ~30-60s)
-RECHECK_TRIES = 3    # a lead whose re-pull fails this many runs is dropped (status 'skipped')
+RECHECK_TRIES = 3    # a lead whose re-pull fails this many runs is dropped (status 'skipped'); network/browser errors don't count (12-11)
+
+
+class LeadMiss(RuntimeError):
+    """A rank re-pull that worked but can't use this lead (town not placed / listing not found). Only these count toward RECHECK_TRIES."""
 
 
 def recheck_rank(x, dry=False):
@@ -883,16 +887,24 @@ def recheck_rank(x, dry=False):
     try:
         sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, seo_instantly
         pt = maps_rank.city_centre(maps_rank.city_from_query(q) or x.get("city", ""))
-        if not pt: raise RuntimeError("town not placed")
+        if not pt: raise LeadMiss("town not placed")
         for n in (1, 2):   # one retry: headless Chromium sometimes dies mid-scroll ("Target page ... closed")
             try: r = maps_rank.search(q, pt[0], pt[1]); break
             except Exception:
                 if n == 2: raise
                 time.sleep(5)
         if r.get("blocked"): raise RuntimeError("Maps blocked (captcha)")
+        if not r.get("rows"): raise RuntimeError("Maps loaded 0 results")
         hit = (x.get("place_id") and maps_rank.find(r["rows"], x["place_id"])) or maps_rank.find(r["rows"], x["domain"])
-        if not hit: raise RuntimeError("listing not in the %d loaded results" % len(r["rows"]))
+        if not hit: raise LeadMiss("listing not in the %d loaded results" % len(r["rows"]))
     except Exception as e:
+        if not isinstance(e, LeadMiss):   # 12-11 Hermes: our DNS/network/browser/captcha trouble says nothing about the lead -> retry next run, no strike
+            log("RANK RECHECK skip %s (stored #%s): %s -> not sent today (network/browser, no strike)" % (x["domain"], old, str(e).split("\n")[0][:160]))
+            days = x.setdefault("rank_recheck_netdays", [])   # head 4369: flag (log only, never drop) a lead stuck on network skips 3 send days running
+            if time.strftime("%Y-%m-%d") not in days: days.append(time.strftime("%Y-%m-%d"))
+            if len(days) >= 3: log("RANK RECHECK STUCK %s: network/browser skip on %d send days in a row (%s) -> someone look at it (not dropped)" % (x["domain"], len(days), ", ".join(days[-3:])))
+            return False
+        x.pop("rank_recheck_netdays", None)   # a real verdict ends the network-skip streak
         x["rank_recheck_fails"] = x.get("rank_recheck_fails", 0) + 1
         gone = x["rank_recheck_fails"] >= RECHECK_TRIES and not dry
         if gone: x["status"] = "skipped"; x["notes"] = (x.get("notes", "") + " RANK RECHECK failed %dx" % RECHECK_TRIES).strip()
@@ -904,7 +916,7 @@ def recheck_rank(x, dry=False):
         log("RANK RECHECK skip %s: #%s -> #%d, outside #4-#%d -> dropped" % (x["domain"], old, new, seo_instantly.MAX_POS)); return False
     comps = [dict(pos=c["pos"], name=c["name"], domain=c.get("domain", ""), rating=c.get("rating"), reviews=c.get("reviews"), maps=c.get("maps", ""))
              for c in r["rows"] if c["pos"] < new][:3]
-    x.update(pos=new, competitors=comps, shown=len(r["rows"]), rank_checked=now()); x.pop("rank_recheck", None); x.pop("rank_recheck_fails", None)
+    x.update(pos=new, competitors=comps, shown=len(r["rows"]), rank_checked=now()); x.pop("rank_recheck", None); x.pop("rank_recheck_fails", None); x.pop("rank_recheck_netdays", None)
     log("RANK RECHECK ok %s: #%s -> #%d (%d loaded)" % (x["domain"], old, new, len(r["rows"])))
     if not dry:   # clear the flag at the source too, so nothing else quotes the stale number
         p = os.path.join(HERE, "seo", "leads.json"); pool = jload(p, None)
