@@ -135,3 +135,5 @@ address{font-style:normal}
 }
 @media(min-width:1161px){.hi{margin-right:calc((100vw - 1160px)/-2 - 20px)}body{overflow-x:hidden}}
 .hero{overflow:hidden}
+
+.cta.mini h2{margin-top:0}
