@@ -694,9 +694,11 @@ def mx_hosts_ok(dom):
                     except dns.exception.DNSException: continue
             else: why = "MX host does not resolve (%s)" % hosts[0]          # svfloor 11-30: MX set, host dead -> 4.4.3 bounce
     except dns.resolver.NXDOMAIN: why = "domain does not exist"
-    except (dns.resolver.NoAnswer, dns.resolver.NoNameservers): why = "no MX record"
+    except dns.resolver.NoAnswer: why = "no MX record"
     except dns.exception.DNSException as e: why = "MX lookup failed (%s), retry next run" % type(e).__name__
-    _MXH[dom] = why
+    # 12-11 Hermes wb-3: NoNameservers (every server SERVFAILed) used to read 'no MX record'. At 09:30:15 our DNS blipped
+    # (google.com failed 10 s later) and trustartitle + browardmedicalandrehab (both 3 Proofpoint MX) lost their follow-ups.
+    if not why.endswith("retry next run"): _MXH[dom] = why     # a retry answer is asked again at the last look
     return why
 def site_emails(L):
     """Addresses printed on the lead's own site (or found there by ownerfinder). Anything else is a guess."""
@@ -707,6 +709,14 @@ def site_emails(L):
         for e in re.split(r"[\s,;]+", (v if isinstance(v, str) else " ".join(v or [])).strip().lower()):
             if "@" in e: out.add(e.strip(".,;"))
     return out
+GATE_RETRY_DAYS = 2   # 12-11 Hermes wb-3: a DNS failure on this many send days -> treated as a real gate failure
+def gate_retry(x, why):
+    """True = a DNS failure ('retry next run'): leave the lead as it is, not sent today, asked again next send day.
+    The same kind of failure on GATE_RETRY_DAYS send days -> False (held / no_followup as before; a dead domain stays dead).
+    A pass ('' from email_gate) clears the dates (head 1211-093451-cd72), so only failures on back-to-back send days add up."""
+    if not why.endswith("retry next run"): return False
+    x["gate_retry"] = sorted(set((x.get("gate_retry") or []) + [now()[:10]]))
+    return len(x["gate_retry"]) < GATE_RETRY_DAYS
 def email_gate(addr, L=None, first_touch=True, track="site"):
     """'' = OK to send; else the reason. Every check is offline except DNS.
     first_touch=False (follow-up to an inbox that already took step 0): syntax, MX, past bounce only."""
@@ -1220,11 +1230,15 @@ def hold_gate(db):
     for x in db:
         if x["status"] == "approved" and not x.get("steps"):
             why = email_gate(x["to"], dict(x, email=x["to"]), True, x.get("kind") or "site")
+            if not why and x.pop("gate_retry", None): n += 1     # cd72: a pass clears old DNS-failure days (n>0 -> saved)
+            if why and gate_retry(x, why): n += 1; log("EMAIL GATE retry %s (%s): asked again at the last look / next send day" % (x["to"], why)); continue
             if why:
                 x["status"] = "held"; x["notes"] = ((x.get("notes") or "") + " | EMAIL GATE %s: %s" % (now()[:10], why)).strip(" |")
                 if why.startswith("role inbox"): to_call_list(dict(x, name=x.get("business")), why)
         elif x["status"] == "sent" and not x.get("no_followup"):
             why = email_gate(x["to"], None, False)
+            if not why and x.pop("gate_retry", None): n += 1     # cd72: a pass clears old DNS-failure days (n>0 -> saved)
+            if why and gate_retry(x, why): n += 1; log("EMAIL GATE retry %s (%s): asked again at the last look / next send day" % (x["to"], why)); continue
             if why: x["no_followup"] = True; x["notes"] = ((x.get("notes") or "") + " | EMAIL GATE %s: %s" % (now()[:10], why)).strip(" |")
         else: continue
         if why: n += 1; gate_log(x["to"], why, x["domain"]); log("EMAIL GATE %s %s (%s)" % (x["status"], x["to"], why))
@@ -1306,6 +1320,8 @@ def send(dry):
         why = optout_hit(x["domain"], x["to"], x.get("fallback"))      # 12-07: last gate, right before the SMTP send
         if why: x["status"] = "optout"; log("BLOCKED SEND %s: %s" % (x["to"], why)); jsave(DB, db); continue
         why = email_gate(x["to"], dict(x, email=x["to"]) if n == 0 else None, n == 0, x.get("kind") or "site")   # 6917 last look
+        if not why: x.pop("gate_retry", None)                         # cd72: a pass clears old DNS-failure days (saved after the send)
+        if why and gate_retry(x, why): log("BLOCKED SEND %s: %s (not sent today, retried next send day)" % (x["to"], why)); jsave(DB, db); continue
         if why:
             if n == 0: x["status"] = "held"
             else: x["no_followup"] = True
