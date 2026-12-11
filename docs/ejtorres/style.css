@@ -42,7 +42,7 @@ nav a.btn{color:#fff;border:0;padding:10px 18px}
 .badge{position:absolute;right:-8px;bottom:-24px;background:#fff;padding:10px;border-radius:10px;box-shadow:0 10px 30px -10px rgba(0,0,0,.35)}
 .badge img{width:130px;box-shadow:none;border-radius:0}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:30px}
-.card{background:#fff;border:1px solid #eadfd2;border-top:4px solid var(--m);padding:26px;border-radius:var(--r);text-decoration:none;color:var(--ink);display:flex;flex-direction:column;transition:transform .2s,box-shadow .2s}
+.card{background:#fff;border:1px solid #eadfd2;padding:26px;border-radius:var(--r);text-decoration:none;color:var(--ink);display:flex;flex-direction:column;transition:transform .2s,box-shadow .2s}
 .card:hover{transform:translateY(-4px);box-shadow:0 18px 30px -18px rgba(74,18,20,.45)}
 .card h3{color:var(--mx)}.card p{color:var(--mut);margin:0 0 16px;font-size:15.5px}.card .more{margin-top:auto;font-weight:700;color:var(--m);font-size:14.5px}
 .phead{background:linear-gradient(135deg,var(--mx),var(--m));color:#fff;padding:64px 0}
@@ -65,7 +65,7 @@ cite{display:block;margin-top:16px;font-style:normal;font-weight:700;color:var(-
 .form input,.form select,.form textarea{font:inherit;font-size:16px;padding:11px 12px;border:1px solid #cbbcab;border-radius:var(--r);background:#fff;width:100%}
 .form .ok{background:#e8f3e8;border:1px solid #9cc79c;padding:10px 14px;border-radius:var(--r);margin:0}
 .embed{margin-top:20px;border:1px solid #e1d6c8;border-radius:10px;overflow:hidden;background:#fff}.embed iframe{display:block;border:0}
-.notes{background:var(--cream);border-left:4px solid var(--m);padding:14px 18px;border-radius:0 var(--r) var(--r) 0}.notes p{margin:0}
+.notes{background:var(--cream);border:1px solid #eadfd2;padding:14px 18px;border-radius:var(--r)}.notes p{margin:0}
 .maps{display:grid;grid-template-columns:1fr 1fr;gap:24px}.maps iframe{border-radius:var(--r)}
 .mini{font-size:1.1rem}.links{display:flex;flex-wrap:wrap;gap:10px}.links a{background:#fff;border:1px solid #e2d6c8;border-radius:99px;padding:8px 16px;text-decoration:none;font-weight:600;font-size:14.5px}
 .ftr{background:#1d1716;color:#cdc2bd;padding:56px 0 20px;font-size:15px}.ftr a{color:#ecdcd6;text-decoration:none;display:block;padding:2px 0}.ftr p a{display:inline}
