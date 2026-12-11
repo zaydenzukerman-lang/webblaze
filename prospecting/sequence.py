@@ -215,11 +215,11 @@ def preview_added(pv):
 
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
-    q, pos = L["query"], L["pos"]; comps = [c["name"] for c in L.get("competitors", [])][:3]
+    q, pos = L["query"], L["pos"]; comps = [re.sub(r"\.{2,}$", ".", c["name"].strip()) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
     clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
     if step == 0:
         subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
-        line = 'Your website looks great. But when I searched "%s" on Google Maps, %s came up #%d, below %s. Most people never scroll past the top 3, so a lot of those customers end up calling them.' % (q, html.escape(biz), pos, html.escape(clist))
+        line = 'Your website looks great. But when I searched "%s" on Google Maps, %s came up #%d, below %s%s Most people never scroll past the top 3, so a lot of those customers end up calling them.' % (q, html.escape(biz), pos, html.escape(clist), "" if clist.endswith(".") else ".")   # 12-11 Hermes wb-6: 'Karp Law Firm, P.A..' (684 pool leads end in '.')
         body = f"""<p {P}>{hi}</p>
 <p {P}>{line}</p>
 <p {P}>I'm a teenager who helps South Florida businesses climb into those top spots on Google Maps and Google search. That means a fully optimized Business Profile, more reviews, and pages on your site that match what people actually search for.</p>
