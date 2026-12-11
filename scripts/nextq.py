@@ -25,7 +25,7 @@ for d,slug in pv.items():
     print(" PV", d, slug, "db-status:", r and r["status"], "steps:", r and len(r.get("steps",[])), tag)
 # pace rule (ROLE): more than 8 unsent previews = build none, polish instead
 print("UNSENT previews: %d (queued %d) -> %s" % (len(unsent), sum(1 for x in db if x["domain"] in unsent and x["status"] == "approved"),
-      "PACE RULE: build none" if len(unsent) > 8 else "ok to build"))
+      "PACE RULE: work blocks build none (daily job still builds its 2)" if len(unsent) > 8 else "ok to build (max 3/weekday total)"))
 n=0
 for L in pool:
     if L["domain"] in have or L["domain"] in sent or L.get("replied"): continue
