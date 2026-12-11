@@ -44,6 +44,7 @@ SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-0
 # the same bounces -- only a NEW bounce can pause again.
 RESTART_DAY = "2026-12-09"
 HALF_UNTIL = "2026-12-11"         # Wed 12-09, Thu 12-10, Fri 12-11 at half caps; Mon 12-14 back to SITE_CAP/SEO_SHARE/DAILY_CAP
+NO_SEND_DAYS = {"2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"}   # head 1210-212137-8950: closed-office holidays, send nothing (check() still runs)
 BOUNCE_PAUSE_DAY = 2              # bounces on one send day
 BOUNCE_PAUSE_PCT = 3.0            # rolling-window bounce rate...
 BOUNCE_MIN_SENDS = 30             # ...only once the window has this many sends
@@ -1235,6 +1236,7 @@ def send(dry):
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
     bounced_index(db)                                            # 6917: fresh bounce memory for email_gate
     if bounce_pause(db): return                                   # 9ddc: 2+ bounces in a day / >3% over 7 days (30+ sends) -> stop
+    if time.strftime("%Y-%m-%d") in NO_SEND_DAYS: log("HOLIDAY skip"); return   # head 8950: after check()/bounce_pause so replies + bounces still get recorded
     site_cap, seo_share, daily_cap, cap_fu = caps()
     if hold_gate(db) and not dry: jsave(DB, db)                  # 6917: address gate on everything already queued
     if hold_optouts(db) and not dry: jsave(DB, db)              # 12-07 do-not-email gate, runs whether or not Instantly's API works
