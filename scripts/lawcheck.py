@@ -48,7 +48,7 @@ def check(root):
             for b in bs:
                 if not LOGO.search(b) and not LOGO.search(alt): slots[b].append(f'{rel}#img{i}')
             if 'alt=' not in tag: fails.append(f'{rel}: <img> without alt ({srcs[:1]})')
-            if not ('width=' in tag and 'height=' in tag): warns.append(f'{rel}: <img> missing width/height ({srcs[:1]})')
+            if srcs and not ('width=' in tag and 'height=' in tag): warns.append(f'{rel}: <img> missing width/height ({srcs[:1]})')  # src-less <img> = JS lightbox target, can't shift layout
         for i,u in enumerate(re.findall(r'url\(\s*["\']?([^"\')]+)',body)):
             used.add(os.path.basename(u))
             if u.lower().endswith(IMGEXT) and not LOGO.search(base(u)): slots[base(u)].append(f'{rel}#css{i}')
