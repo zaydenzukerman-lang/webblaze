@@ -94,7 +94,7 @@ a.chip:hover,button.chip:hover{border-color:var(--gn);border-bottom-color:var(--
 .sline span{font:700 13px Barlow,sans-serif;text-transform:uppercase;letter-spacing:.1em;color:var(--gn)}
 .sline p{margin:2px 0 0;font-weight:700;font-size:18px;color:#111}
 aside{position:sticky;top:100px;display:grid;gap:20px}
-.card{background:#fff;border:1px solid #d5d5d3;border-top:5px solid var(--gn);border-radius:8px;padding:22px;box-shadow:0 6px 18px rgba(0,0,0,.06)}
+.card{background:#fff;border:1px solid #d5d5d3;border-radius:8px;padding:22px;box-shadow:0 6px 18px rgba(0,0,0,.06)}
 .card h3{margin-bottom:10px;text-transform:uppercase}
 .ml{margin:0;padding-left:22px;display:grid;gap:6px;font-size:14.5px;line-height:1.45}
 .ml a{color:#222;text-decoration:none}.ml a:hover{color:var(--gn);text-decoration:underline}
