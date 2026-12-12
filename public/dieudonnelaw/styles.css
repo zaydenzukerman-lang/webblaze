@@ -1,9 +1,9 @@
 /* Law Office of Dieudonne Cadet, P.A. - WebBlaze preview. Clean navy + gold palette for a general practice firm. */
 :root{
-  --ink:#1b232e; --ink-2:#3a4555; --muted:#64708a;
+  --ink:#1b232e; --ink-2:#3a4555; --muted:#606b84;
   --bg:#f7f8fa; --card:#ffffff; --line:#e2e6ee;
   --navy:#0e2a47; --navy-2:#153a5e;
-  --gold:#c9a227; --gold-d:#a3821c; --gold-l:#f6eed7;
+  --gold:#c9a227; --gold-d:#826816; --gold-l:#f6eed7;
   --radius:14px; --shadow:0 10px 30px rgba(14,42,71,.1);
   --serif:"Source Serif 4", Georgia, "Times New Roman", serif;
   --sans:Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
@@ -151,6 +151,7 @@ p{margin:0 0 1em}
 .clist span{font-size:.8rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600;padding-top:3px}
 .kreyol{background:var(--gold-l);border-radius:14px;padding:18px 20px;margin:20px 0}
 .kreyol p{margin:0}
+.foot .kreyol p{color:var(--ink)}
 
 /* footer */
 .foot{background:#0c2238;color:#b7c2d2;padding:60px 0 30px;font-size:.93rem}
