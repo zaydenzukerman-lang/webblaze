@@ -99,12 +99,12 @@
         </div>
       </div>
       <div class="fg" style="margin-top:18px">
-        <div class="field"><label>First Name <span class="req">*</span></label><input name="first" required autocomplete="given-name"></div>
-        <div class="field"><label>Last Name <span class="req">*</span></label><input name="last" required autocomplete="family-name"></div>
-        <div class="field"><label>Phone Number <span class="req">*</span></label><input type="tel" name="phone" required autocomplete="tel"></div>
-        <div class="field"><label>Email <span class="req">*</span></label><input type="email" name="email" required autocomplete="email"></div>
-        <div class="field full"><label>Address (optional) &mdash; must be in Palm Beach County</label><input name="address" autocomplete="street-address"></div>
-        <div class="field"><label>Select Size (if known)</label>
+        <div class="field"><label for="q-first">First Name <span class="req">*</span></label><input id="q-first" name="first" required autocomplete="given-name"></div>
+        <div class="field"><label for="q-last">Last Name <span class="req">*</span></label><input id="q-last" name="last" required autocomplete="family-name"></div>
+        <div class="field"><label for="q-phone">Phone Number <span class="req">*</span></label><input id="q-phone" type="tel" name="phone" required autocomplete="tel"></div>
+        <div class="field"><label for="q-email">Email <span class="req">*</span></label><input id="q-email" type="email" name="email" required autocomplete="email"></div>
+        <div class="field full"><label for="q-address">Address (optional) &mdash; must be in Palm Beach County</label><input id="q-address" name="address" autocomplete="street-address"></div>
+        <div class="field"><label for="q-size">Select Size (if known)</label>
           <select id="q-size" name="size">
             <option value="">Not sure &mdash; help me pick</option>
             <option value="1.5-ton (600 - 900 sq.ft)">1.5-ton (600 - 900 sq.ft)</option>
@@ -117,8 +117,8 @@
             <option value="5-ton (2,500 - 3,000 sq.ft)">5-ton (2,500 - 3,000 sq.ft)</option>
           </select>
         </div>
-        <div class="field"><label>Equipment Brand Preference</label>
-          <select name="brand">
+        <div class="field"><label for="q-brand">Equipment Brand Preference</label>
+          <select id="q-brand" name="brand">
             <option value="">Select one</option>
             <option>Trane</option>
             <option>RunTru by Trane</option>
@@ -128,8 +128,8 @@
             <option>Other (list below in comments)</option>
           </select>
         </div>
-        <div class="field"><label>Condenser / Package Unit Location (outdoor)</label>
-          <select name="condenser">
+        <div class="field"><label for="q-condenser">Condenser / Package Unit Location (outdoor)</label>
+          <select id="q-condenser" name="condenser">
             <option value="">Select one</option>
             <option>On the ground</option>
             <option>On the roof with access</option>
@@ -137,8 +137,8 @@
             <option>I don't have one</option>
           </select>
         </div>
-        <div class="field"><label>Air Handler Location (indoor)</label>
-          <select name="handler">
+        <div class="field"><label for="q-handler">Air Handler Location (indoor)</label>
+          <select id="q-handler" name="handler">
             <option value="">Select one</option>
             <option>In a closet on a floor stand</option>
             <option>In a closet above a hot water heater</option>
@@ -149,7 +149,7 @@
             <option>I don't have one. I have a package unit.</option>
           </select>
         </div>
-        <div class="field full"><label>Comments <span class="req">*</span></label><textarea id="comments" name="comments" required placeholder="Tell us what's going on with your AC..."></textarea></div>
+        <div class="field full"><label for="comments">Comments <span class="req">*</span></label><textarea id="comments" name="comments" required placeholder="Tell us what's going on with your AC..."></textarea></div>
       </div>
       <button class="btn btn-red btn-block" type="submit" style="margin-top:8px">Submit request</button>
       <p class="form-note" style="margin-top:12px">If you're having trouble with this form, simply call our office at <a href="tel:+15618338861">(561) 833-8861</a> to schedule your free, no-cost, no-obligation estimate.</p>
