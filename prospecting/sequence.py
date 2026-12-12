@@ -117,7 +117,11 @@ def problem_lines(L):
         y = re.search(r"(\d{4})", kinds["outdated"]).group(1)
         subj, line = "Your website still says %s" % y, "I was on %s and noticed the bottom of the site still says %s. When people see an old year, a lot of them assume the business might be closed." % (d, y)
     elif "brokenimg" in kinds:
-        subj, line = "Broken images on %s" % d, "I was on %s and noticed some of the images don't load (%s)." % (d, kinds["brokenimg"][:60])
+        # 12-11 Hermes (head 1211-211037-5bdf): never print LeadFinder's raw evidence (it's a file hash: '1 broken image (e.g. aadc63d8...)').
+        # Audit + browser re-check only load https://<domain>, so 'homepage' is true. No visual consequence claimed (not observed).
+        one = re.match(r"\s*1 broken image\b", kinds["brokenimg"])
+        subj = ("A broken image on %s" if one else "Broken images on %s") % d
+        line = ("I was on %s and noticed one of the images on your homepage doesn't load." if one else "I was on %s and noticed some of the images on your homepage don't load.") % d
     elif "title" in kinds:
         if "no <title>" in kinds["title"]:   # 12-08 wb-2: printed "the page title Google shows is page has no <title>"
             subj, line = "Your website's title in Google", "I was on %s and noticed your homepage has no page title, so Google has to guess what to show for you in search results instead of your business name." % d
