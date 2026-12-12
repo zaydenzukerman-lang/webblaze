@@ -1,4 +1,4 @@
-:root{--n:#053871;--nd:#03285a;--g:#cbad52;--gd:#8a6d1c;--nl:#eef2f8;--ink:#1d2433;--mut:#566073;--line:#d9dfea}
+:root{--n:#053871;--nd:#03285a;--g:#cbad52;--gd:#84681b;--nl:#eef2f8;--ink:#1d2433;--mut:#566073;--line:#d9dfea}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;font:17px/1.7 'Open Sans',system-ui,sans-serif;color:var(--ink);background:#fff;padding-bottom:56px}
 img{max-width:100%;height:auto;display:block}a{color:var(--n)}
