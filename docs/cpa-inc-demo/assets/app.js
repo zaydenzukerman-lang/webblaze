@@ -32,3 +32,13 @@ function cpaDemo(e){
     apply(document.documentElement.getAttribute('lang')==='es' ? 'en' : 'es');
   });
 })();
+
+// phone menu (nav links are hidden under 1000px)
+(function(){
+  var b=document.getElementById('menuTog'), nav=b&&b.closest('.nav');
+  if(!nav) return;
+  function set(o){ nav.classList.toggle('open',o); b.setAttribute('aria-expanded',o?'true':'false'); }
+  b.addEventListener('click', function(ev){ ev.stopPropagation(); set(!nav.classList.contains('open')); });
+  document.addEventListener('click', function(ev){ if(nav.classList.contains('open') && !nav.contains(ev.target)) set(false); });
+  document.addEventListener('keydown', function(ev){ if(ev.key==='Escape' && nav.classList.contains('open')){ set(false); b.focus(); } });
+})();
