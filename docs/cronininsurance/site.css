@@ -207,7 +207,7 @@ footer .fsocial{display:flex;gap:10px;margin-top:14px}
 
 @media(max-width:860px){
   .nav-links{position:fixed;top:0;right:-280px;bottom:0;width:260px;background:#fff;flex-direction:column;align-items:flex-start;padding:90px 20px 20px;box-shadow:-8px 0 24px rgba(0,0,0,.15);transition:right .25s;overflow-y:auto}
-  #navtoggle:checked ~ .nav-in .nav-links{right:0}
+  #navtoggle:checked ~ .nav-links{right:0}
   .nav-links>a,.has-drop{width:100%}
   .has-drop .drop{position:static;display:block!important;box-shadow:none;border:none;padding:0 0 0 12px;margin-top:4px}
   .nav-cta{margin-top:10px}
@@ -216,7 +216,7 @@ footer .fsocial{display:flex;gap:10px;margin-top:14px}
   .mcallbar{display:block}
 }
 .ov{display:none}
-#navtoggle:checked ~ .ov{display:block;position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:90}
+.nav:has(#navtoggle:checked) ~ .ov{display:block;position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:90}
 
 .sronly{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
 .center{text-align:center}
