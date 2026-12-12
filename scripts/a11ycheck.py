@@ -5,6 +5,7 @@
 Usage: python3 ~/webblaze/scripts/a11ycheck.py ~/webblaze/docs/<slug> [more...]   (exit 1 = a violation; public/<slug> works too)
        python3 ~/webblaze/scripts/a11ycheck.py --unsent      (every preview in previews.json not emailed yet)
 Options: -v = list every failing element (default: first 3 per rule per page)
+         --mobile = 390x844 phone width (sticky call bars, mobile-only layouts) + opens the menu on each homepage and checks it too
 Automated checks find only part of the problems: never call a site 'ADA compliant' because this passes.
 """
 import os, sys, json, glob, threading, functools, http.server, socketserver
@@ -32,6 +33,20 @@ def unsent_slugs():
     return out
 
 
+# Find the visible hamburger/menu toggle at phone width (buttons, labels for checkbox hacks, links).
+FIND_TOGGLE = """() => {
+  const vis = e => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.top < innerHeight; };
+  const els = [...document.querySelectorAll('button, [role=button], label, a, div, span')].filter(vis);
+  const hit = e => /menu|navigation/i.test(e.getAttribute('aria-label') || '') ||
+    /(^|[\\s_-])(burger|hamburger|menu-?btn|menu-?toggle|nav-?toggle|navbtn|menu|toggle|bg|mbtn|hamb)([\\s_-]|$)/i.test(e.className && e.className.baseVal === undefined ? e.className : '') ||
+    (e.hasAttribute('aria-controls') && e.hasAttribute('aria-expanded'));
+  const t = els.find(e => e.tagName === 'BUTTON' && hit(e)) || els.find(hit);
+  if (!t) return null; t.setAttribute('data-a11y-toggle', '1');
+  return (t.tagName + '.' + (typeof t.className === 'string' ? t.className : '') + ' ' + (t.getAttribute('aria-label') || '')).trim();
+}"""
+
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -42,7 +57,7 @@ def serve():
 
 
 def main(argv):
-    verbose = "-v" in argv; argv = [a for a in argv if a != "-v"]
+    verbose = "-v" in argv; mobile = "--mobile" in argv; argv = [a for a in argv if a not in ("-v", "--mobile")]
     global ROOT
     pub = os.path.expanduser("~/webblaze/public")
     if any(os.path.abspath(a).startswith(pub + os.sep) for a in argv): ROOT = pub   # builders test in public/ before deploy
@@ -50,7 +65,8 @@ def main(argv):
     if not slugs: print(__doc__); return 2
     axe = open(AXE).read(); srv = serve(); port = srv.server_address[1]; bad = 0
     with sync_playwright() as p:
-        b = p.chromium.launch(); pg = b.new_page(viewport={"width": 1440, "height": 900})
+        b = p.chromium.launch(); pg = b.new_page(viewport={"width": 390, "height": 844} if mobile else {"width": 1440, "height": 900},
+                                          is_mobile=mobile, has_touch=mobile)
         for slug in slugs:
             pages = sorted(glob.glob(os.path.join(ROOT, slug, "**", "*.html"), recursive=True))
             pages = [f for f in pages if "email-preview" not in f]
@@ -64,6 +80,18 @@ def main(argv):
                     pg.evaluate("window.scrollTo(0, 0)")
                     pg.add_script_tag(content=axe)
                     res = pg.evaluate("r => axe.run(document, {runOnly:{type:'rule', values:r}, resultTypes:['violations']})", RULES)
+                    if mobile and rel.rstrip("/") == slug:   # homepage: open the menu and check it as well
+                        tog = pg.evaluate(FIND_TOGGLE)
+                        if not tog: print(f"  NOTE {slug}: no mobile menu toggle found (check by hand)")
+                        else:
+                            pg.click("[data-a11y-toggle]", timeout=3000); pg.wait_for_timeout(500)
+                            r2 = pg.evaluate("r => axe.run(document, {runOnly:{type:'rule', values:r}, resultTypes:['violations']})", RULES)
+                            seen = {(v["id"], nd["html"]) for v in res["violations"] for nd in v["nodes"]}
+                            for v in r2["violations"]:
+                                new = [nd for nd in v["nodes"] if (v["id"], nd["html"]) not in seen]
+                                if new:
+                                    v["nodes"] = new; v["menu"] = True; res["violations"].append(v)
+                            if verbose: print(f"  menu toggle: {tog}")
                 except Exception as e:
                     print(f"  ERR {rel}: {e}".splitlines()[0]); bad += 1; continue
                 for v in res["violations"]:
@@ -74,7 +102,7 @@ def main(argv):
                         key = (v["id"], f"{d.get('fgColor')} on {d.get('bgColor')} = {d.get('contrastRatio')}:1 (need {d.get('expectedContrastRatio')})"
                                if v["id"] == "color-contrast" else nd["html"][:120])
                         g = groups.setdefault(key, {"pages": set(), "ex": nd["html"][:120], "sel": " ".join(nd["target"])[:80]})
-                        g["pages"].add(rel)
+                        g["pages"].add(rel + (" [menu open]" if v.get("menu") else ""))
                         if verbose:
                             print(f"  FAIL {rel} {v['id']}: {' '.join(nd['target'])[:90]} | {nd['html'][:110]}")
             for (rule, what), g in sorted(groups.items(), key=lambda kv: -len(kv[1]["pages"])):

@@ -28,6 +28,6 @@ if(P){
  chips.forEach(function(c){c.addEventListener('click',function(){toggle(c)});});
  function pick(id,scroll){var c=chips.filter(function(x){return x.dataset.id===id})[0];if(c&&sel.indexOf(c)<0){sel.push(c);render();}if(scroll)P.scrollIntoView({behavior:'smooth',block:'start'});}
  d.querySelectorAll('[data-pick]').forEach(function(q){q.addEventListener('click',function(){pick(q.dataset.pick,true)});});
- var m=/[?&]need=([\w,]+)/.exec(location.search);if(m)m[1].split(',').forEach(function(id){pick(id,false)});
+ var qm=/[?&]need=([\w,]+)/.exec(location.search);if(qm)qm[1].split(',').forEach(function(id){pick(id,false)});
 }
 })();
