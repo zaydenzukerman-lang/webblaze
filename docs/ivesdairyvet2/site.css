@@ -4,10 +4,10 @@
 
 :root{
   --cream:#EDE2D2; --cream-2:#E6D9C5; --paper:#FBF8F2; --white:#FFFFFF;
-  --ink:#16140F; --ink-soft:#49443B; --muted:#857E71;
+  --ink:#16140F; --ink-soft:#49443B; --muted:#696359;
   --line:#D9CBB4; --line-soft:#E8DECB;
   --teal:#2E6B74; --teal-dark:#245660;
-  --green:#157A3E; --green-dark:#0F6332;
+  --green:#13733a; --green-dark:#0F6332;
   --serif:'Cormorant Garamond',Georgia,serif;
   --sans:'Poppins',system-ui,-apple-system,'Segoe UI',sans-serif;
   --maxw:1180px;
@@ -286,3 +286,5 @@ p:last-child{margin-bottom:0}
   .brand-nm{font-size:1.05rem}
   .brand-nm em{font-size:.55rem}
 }
+/* a11y contrast (2026-12-12) */
+.dethero-txt .award-chip{color:#fff}

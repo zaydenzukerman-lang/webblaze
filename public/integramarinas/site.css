@@ -1,7 +1,7 @@
 /* Williams Island Marina - WebBlaze preview */
 :root{
   --navy:#0b1d2d; --navy-2:#122b42; --deep:#07131e;
-  --mist:#8fafc4; --mist-2:#c9d9e4; --gold:#fcb52e; --gold-d:#d9930c;
+  --mist:#8fafc4; --mist-2:#c9d9e4; --gold:#fcb52e; --gold-d:#936308;
   --sand:#f6f2ea; --paper:#fbfaf7; --ink:#14212c; --muted:#5b6b78; --line:#e3e0d8;
   --r:18px; --shadow:0 20px 50px -24px rgba(7,19,30,.45);
   --serif:"Cormorant Garamond",Georgia,"Times New Roman",serif;
@@ -147,7 +147,7 @@ p{margin:0 0 1em}
 .quote{background:rgba(255,255,255,.05);border:1px solid rgba(143,175,196,.22);border-radius:var(--r);padding:28px;display:flex;flex-direction:column;gap:14px;margin:0}
 .sand .quote,.paper .quote{background:#fff;border-color:var(--line)}
 .quote p{margin:0;font-size:1.02rem}
-.quote footer{margin-top:auto;font-size:.88rem;color:var(--mist)}
+.quote footer{margin-top:auto;font-size:.88rem;color:var(--muted)}.dark .quote footer,.on-dark .quote footer,.deep .quote footer{color:var(--mist)}
 .sand .quote footer{color:var(--muted)}
 .quote footer b{color:inherit;font-weight:700}
 .dark .quote footer b{color:#fff}

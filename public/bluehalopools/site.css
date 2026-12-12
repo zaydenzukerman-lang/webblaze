@@ -185,3 +185,7 @@ footer .bot{margin-top:44px;padding-top:20px;border-top:1px solid rgba(255,255,2
 .mbar{display:none}@media(max-width:700px){.mbar{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:60}.mbar a{flex:1;text-align:center;padding:15px;font-weight:600}.mbar .c{background:var(--navy);color:#fff}.mbar .q{background:var(--blue);color:#06263a}body{padding-bottom:52px}}
 .reveal{opacity:0;transform:translateY(16px);transition:opacity .7s ease,transform .7s ease}.reveal.in{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
+/* a11y 2026-12-12 */
+/* white cards inside .dark sections were inheriting the pale dark-section text */
+.tapnote,.dark .split p.tapnote,.dark .head p.tapnote,.dark .split .trend p,.dark .head .trend p{color:var(--mut)}
+.dark .split .trend p.rth,.dark .head .trend p.rth{color:var(--ink)}

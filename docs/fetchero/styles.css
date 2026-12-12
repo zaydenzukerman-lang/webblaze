@@ -7,9 +7,9 @@
    Feel: rounded, soft shadows, generous whitespace, personal
    ============================================================ */
 :root{
-  --green:#1E4034; --green-2:#2C5A49; --green-3:#122A22; --ink:#22302B; --soft:#5F6F68;
+  --green:#1E4034; --green-2:#2C5A49; --green-3:#122A22; --ink:#22302B; --soft:#5b6a63;
   --cream:#F7F2E8; --cream-2:#EFE7D6; --paper:#FFFFFF; --line:#E6DDCB;
-  --amber:#E0A43B; --amber-d:#C98A22; --amber-soft:#FBEFD6; --sage:#8FB09E;
+  --amber:#E0A43B; --amber-d:#885d17; --amber-soft:#FBEFD6; --sage:#8FB09E;
   --r:22px; --r-sm:14px; --ease:cubic-bezier(.22,1,.36,1);
   --head:'Poppins',system-ui,sans-serif; --sans:'Inter',system-ui,sans-serif;
 }

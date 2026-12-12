@@ -1,4 +1,4 @@
-:root{--blue:#009ac5;--blue-d:#007ea2;--blue-l:#e6f6fb;--ink:#0d1b24;--ink2:#1f2f3a;--mut:#5b6b76;--line:#dfe6ea;--bg:#ffffff;--bg2:#f4f7f9;--white:#fff}
+:root{--blue:#007899;--blue-d:#007ea2;--blue-l:#e6f6fb;--ink:#0d1b24;--ink2:#1f2f3a;--mut:#5b6b76;--line:#dfe6ea;--bg:#ffffff;--bg2:#f4f7f9;--white:#fff}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink2);line-height:1.65;font-size:16.5px;-webkit-font-smoothing:antialiased;overflow-x:hidden}
@@ -251,3 +251,5 @@ dialog.lb .x{position:fixed;top:14px;right:14px;width:46px;height:46px;border-ra
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .prose .eyebrow+h2{margin-top:0}
+/* a11y 2026-12-12: keep the original bright accent on dark photos/bands */
+.hero h1 span,.hero-facts svg{color:#009ac5}

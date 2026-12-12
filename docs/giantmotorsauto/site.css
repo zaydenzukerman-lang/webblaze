@@ -1,5 +1,5 @@
 /* Giant Motors preview - brand: slate ink (#666699 family) + coral (#ff6666 family) + logo rainbow */
-:root{--ink:#23264d;--ink2:#34386b;--slate:#666699;--coral:#ff6666;--red:#d83a41;--red2:#c22d34;--bg:#fff;--soft:#f5f5fa;--line:#e3e3ee;--txt:#2c2e3e;--mut:#5d6075;--r:14px;
+:root{--ink:#23264d;--ink2:#34386b;--slate:#666699;--coral:#ff6666;--red:#cb363d;--red2:#c22d34;--bg:#fff;--soft:#f5f5fa;--line:#e3e3ee;--txt:#2c2e3e;--mut:#5d6075;--r:14px;
 --rainbow:linear-gradient(90deg,#e53935,#fb8c00,#fdd835,#43a047,#1e88e5,#5e35b1)}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}

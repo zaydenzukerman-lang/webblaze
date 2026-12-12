@@ -9,9 +9,9 @@
 :root{
   --sea:#06222F; --sea-2:#0C3A4D; --deep:#03151E;
   --aqua:#2FB3A8; --aqua-d:#1E8C84;
-  --coral:#FF6A3B; --coral-d:#EE5528; --gold:#F2B24A;
+  --coral:#c4512d; --coral-d:#EE5528; --gold:#F2B24A;
   --sand:#F5EFE4; --sand-2:#EFE6D5; --paper:#FFFFFF; --line:#E4D9C4;
-  --ink:#12242E; --soft:#5E7280; --on-sea:#EAF3F2; --on-sea-soft:#9BB4BC;
+  --ink:#12242E; --soft:#5b6e7c; --on-sea:#EAF3F2; --on-sea-soft:#9BB4BC;
   --ease:cubic-bezier(.22,1,.36,1);
   --disp:'Anton',Impact,sans-serif; --sans:'Inter',system-ui,sans-serif;
 }
@@ -242,3 +242,8 @@ footer a{color:var(--on-sea-soft);line-height:1.95;}footer a:hover{color:#fff;}
 .ribbon-note{position:fixed;bottom:0;left:0;right:0;z-index:80;background:var(--deep);color:var(--on-sea);text-align:center;font-size:.8rem;padding:9px 14px;border-top:2px solid var(--coral);pointer-events:none;}
 .ribbon-note b{color:var(--gold);}
 ::selection{background:var(--coral);color:#fff;}
+/* a11y contrast (2026-12-12) */
+.cta p{color:#fff}
+/* a11y 2026-12-12: keep the original bright accent on dark photos/bands */
+.hero h1 span{color:#ff6a3b}
+.cta .btn-ghost{background:rgba(0,0,0,.14)!important}

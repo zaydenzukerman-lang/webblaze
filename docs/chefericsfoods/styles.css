@@ -232,3 +232,6 @@ details p{margin-top:8px;color:var(--mut)}
  .ribbon-in{gap:10px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+/* a11y contrast (2026-12-12) */
+.is-oos .vpw s.vr{color:#3f4641}
+.is-oos .vpw{opacity:.75}

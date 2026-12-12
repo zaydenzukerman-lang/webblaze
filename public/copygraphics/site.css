@@ -1,6 +1,6 @@
 :root{
   --navy:#1b2947;--navy-900:#10182c;--blue:#2971b8;--blue-700:#1f5790;--blue-50:#eaf2fa;
-  --magenta:#a3298c;--orange:#d9792b;--teal:#0f9b8e;--amber:#c7932a;--slate:#52607a;
+  --magenta:#a3298c;--orange:#ad6022;--teal:#0c8378;--amber:#956e1f;--slate:#52607a;
   --ink:#1b1f2a;--muted:#5b6372;--line:#e3e6ee;--bg:#fff;--bg-alt:#f6f7fb;
   --radius:14px;--shadow:0 1px 2px rgba(16,24,44,.06),0 8px 24px rgba(16,24,44,.08);
   --head:"Poppins",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
@@ -210,3 +210,7 @@ p{margin:0 0 1em}
 .callbar svg{width:20px;height:20px;fill:currentColor}
 @media(min-width:941px){.callbar{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* a11y contrast (2026-12-12) */
+.foot-bottom .muted{color:#7d838f}
+/* a11y contrast (2026-12-12) */
+.svc p{color:#fff}

@@ -9,7 +9,7 @@
 :root{
   --slate:#1F2A33; --slate-2:#2E3B45; --slate-3:#141C23; --ink:#1D2831; --soft:#5B6771;
   --bone:#F5F1EA; --bone-2:#ECE5D9; --paper:#FFFFFF; --line:#E0D8C9; --line-d:rgba(255,255,255,.14);
-  --wine:#8C2E3B; --wine-2:#A6394A; --wine-soft:#F3E3E4; --brass:#B08D57; --brass-d:#997A48;
+  --wine:#8C2E3B; --wine-2:#A6394A; --wine-soft:#F3E3E4; --brass:#8c7045; --brass-d:#997A48;
   --on-slate:#EEE9DF; --on-slate-soft:#A9B2B9;
   --ease:cubic-bezier(.22,1,.36,1);
   --serif:'DM Serif Display',Georgia,serif; --sans:'Inter',system-ui,sans-serif;
@@ -171,3 +171,5 @@ footer a{color:var(--on-slate-soft);line-height:1.95;}footer a:hover{color:#fff;
 .ribbon-note{position:fixed;bottom:0;left:0;right:0;z-index:80;background:var(--slate-3);color:var(--on-slate);text-align:center;font-size:.8rem;padding:9px 14px;border-top:2px solid var(--wine);pointer-events:none;}
 .ribbon-note b{color:var(--brass);}
 ::selection{background:var(--wine-soft);color:var(--wine);}
+/* a11y 2026-12-12: keep the original bright accent on dark photos/bands */
+.hero .no-pressure,.hero-call .ico,.hero-rating .stars,.band .eyebrow,footer h4,.ribbon-note b,.util .tag{color:#b08d57}

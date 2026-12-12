@@ -261,3 +261,5 @@ table.surplus{width:100%;border-collapse:collapse;font-size:.93rem}
   .cb-quote{background:var(--navy);color:#fff}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+/* a11y contrast (2026-12-12) */
+.sec-dark .eyebrow{color:var(--cyan)}

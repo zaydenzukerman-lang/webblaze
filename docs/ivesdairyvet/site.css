@@ -1,6 +1,6 @@
 :root{
   --cream:#F3ECE0;--cream-2:#F8F3EA;--paper:#FDFBF7;--surface:#FFFFFF;
-  --ink:#1B1A17;--ink-soft:#4C473F;--muted:#8A857B;--line:#E7DFD0;--line-2:#EFE8DB;
+  --ink:#1B1A17;--ink-soft:#4C473F;--muted:#716d64;--line:#E7DFD0;--line-2:#EFE8DB;
   --green:#3E6B46;--green-2:#4E8257;--green-tint:#E9F0E8;
   --star:#C98A2B;
   --maxw:1180px;--read:760px;--radius:4px;--radius-lg:8px;--pill:999px;
@@ -157,7 +157,7 @@ section{padding:clamp(60px,7.5vw,100px) 0}
 .hours ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .hours li{display:flex;justify-content:space-between;font-size:.95rem;color:#CFC7B7}
 .hours li b{color:#fff;font-weight:600}
-.hours li.cl b{color:#8E8676;font-weight:500}
+.hours li.cl b{color:#948d7e;font-weight:500}
 @media(max-width:820px){.book-in{grid-template-columns:1fr}}
 
 /* contact */

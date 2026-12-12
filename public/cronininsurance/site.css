@@ -1,6 +1,6 @@
 :root{
-  --navy:#1a3a5c; --navy2:#1f4d7a; --teal:#2a8c7a; --teal-l:#3aada0;
-  --gold:#c9a84c; --gold-d:#a07a28; --white:#fff; --off:#f4f7fb; --lgray:#eef2f7;
+  --navy:#1a3a5c; --navy2:#1f4d7a; --teal:#247868; --teal-l:#3aada0;
+  --gold:#c9a84c; --gold-d:#896822; --white:#fff; --off:#f4f7fb; --lgray:#eef2f7;
   --text:#1e2d3d; --mut:#5a7085; --border:#d8e4ee;
 }
 *{margin:0;padding:0;box-sizing:border-box}
