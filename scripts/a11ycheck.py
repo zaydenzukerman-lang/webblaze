@@ -2,7 +2,7 @@
 (low-contrast text, image alt, form labels, empty links, empty buttons, <html lang>), run with axe-core
 (the engine inside Lighthouse) on EVERY page, in a real browser, at desktop width.
 
-Usage: python3 ~/webblaze/scripts/a11ycheck.py ~/webblaze/docs/<slug> [more...]   (exit 1 = a violation)
+Usage: python3 ~/webblaze/scripts/a11ycheck.py ~/webblaze/docs/<slug> [more...]   (exit 1 = a violation; public/<slug> works too)
        python3 ~/webblaze/scripts/a11ycheck.py --unsent      (every preview in previews.json not emailed yet)
 Options: -v = list every failing element (default: first 3 per rule per page)
 Automated checks find only part of the problems: never call a site 'ADA compliant' because this passes.
@@ -43,6 +43,9 @@ def serve():
 
 def main(argv):
     verbose = "-v" in argv; argv = [a for a in argv if a != "-v"]
+    global ROOT
+    pub = os.path.expanduser("~/webblaze/public")
+    if any(os.path.abspath(a).startswith(pub + os.sep) for a in argv): ROOT = pub   # builders test in public/ before deploy
     slugs = unsent_slugs() if "--unsent" in argv else [os.path.relpath(os.path.abspath(a), ROOT) if os.path.abspath(a).startswith(ROOT + os.sep) else os.path.basename(os.path.abspath(a)) for a in argv]
     if not slugs: print(__doc__); return 2
     axe = open(AXE).read(); srv = serve(); port = srv.server_address[1]; bad = 0
