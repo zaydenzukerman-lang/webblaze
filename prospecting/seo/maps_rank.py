@@ -50,6 +50,14 @@ def _norm_city(city):
     return re.sub(r"\s+", " ", (city or "").replace(",", " ")).strip().lower()
 
 
+FL_BOUNDS = (24.3, 31.1, -87.7, -79.8)   # lat min/max, lon min/max: Key West .. Panhandle, Pensacola .. Atlantic coast
+
+
+def _in_fl(lat, lon):
+    """True if the point is inside Florida's bounding box. Stops a same-named town in another state being cached for good."""
+    return FL_BOUNDS[0] <= lat <= FL_BOUNDS[1] and FL_BOUNDS[2] <= lon <= FL_BOUNDS[3]
+
+
 def city_centre(city):
     """(lat, lng) of a town's centre via Nominatim (cached). Only accepts place-type results (city/town/CDP...)."""
     key = _norm_city(city)
@@ -61,22 +69,36 @@ def city_centre(city):
         cache = {}
     if key in cache:
         return tuple(cache[key]) if cache[key] else None
-    q = key if re.search(r"\b(fl|florida)$", key) else key + " fl"
+    base = re.sub(r"\s+(fl|florida)$", "", key)
+    # 12-12 Hermes: Nominatim doesn't read 'fl' as Florida ('homestead fl' = a lake 'Homestead Flat', 'tampa fl' = the
+    # airport), so 6 real towns were cached as null and their leads could never be re-pulled. Try 'Town, Florida' too.
     pt = None
+    ok = {"city", "town", "village", "hamlet", "suburb", "neighbourhood", "quarter", "municipality",
+          "administrative", "census", "locality", "borough"}
     try:
-        req = urllib.request.Request(
-            "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=us&q=" + urllib.parse.quote(q),
-            headers={"User-Agent": "WebBlaze-localseo/1.0"})
-        data = json.loads(urllib.request.urlopen(req, timeout=15).read())
-        ok = {"city", "town", "village", "hamlet", "suburb", "neighbourhood", "quarter", "municipality",
-              "administrative", "census", "locality", "borough"}
-        for d in data:
-            if d.get("addresstype") in ok or d.get("type") in ok or d.get("category") in ("place", "boundary"):
-                pt = [float(d["lat"]), float(d["lon"])]
-                break
-        time.sleep(1)  # Nominatim policy: max 1 req/s
+        for q in (base + " fl", base.title() + ", Florida"):
+            req = urllib.request.Request(
+                "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=us&q=" + urllib.parse.quote(q),
+                headers={"User-Agent": "WebBlaze-localseo/1.0"})
+            data = json.loads(urllib.request.urlopen(req, timeout=15).read())
+            time.sleep(1)  # Nominatim policy: max 1 req/s
+            for d in data:
+                if d.get("addresstype") in ok or d.get("type") in ok or d.get("category") in ("place", "boundary"):
+                    if _in_fl(float(d["lat"]), float(d["lon"])):     # out-of-state same-name town: skip, try the next result
+                        pt = [float(d["lat"]), float(d["lon"])]
+                        break
+            if pt: break
     except Exception:
         return None     # network error: don't cache a miss
+    if not pt:
+        # geo_gate's table has hand fills Nominatim can't place (Fontainebleau CDP, Lake Worth = Lake Worth Beach)
+        try:
+            import geo_gate
+            g = geo_gate.centre(base)
+            if g and _in_fl(float(g[0]), float(g[1])):
+                pt = [float(g[0]), float(g[1])]
+        except Exception:
+            pass
     cache[key] = pt
     try:
         json.dump(cache, open(GEO_CACHE, "w"))
