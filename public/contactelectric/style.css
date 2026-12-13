@@ -1,9 +1,9 @@
 
 :root{--navy:#0d1b2e;--navy2:#13273f;--yel:#f5b800;--yel2:#ffd23f;--ink:#16202c;--mut:#5b6775;--bg:#f5f7fa;--w:#fff}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--w);line-height:1.6;padding-bottom:64px}
+body{margin:0;font-family:Inter, "Inter Fallback", "Inter Fallback A",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--w);line-height:1.6;padding-bottom:64px}
 img{max-width:100%;height:auto;display:block}a{color:inherit}
-h1,h2,h3{font-family:'Barlow Condensed',Inter,sans-serif;line-height:1.08;margin:0 0 .5em;text-transform:uppercase;letter-spacing:.01em}
+h1,h2,h3{font-family:'Barlow Condensed', "Barlow Condensed Fallback", "Barlow Condensed Fallback A",Inter, "Inter Fallback", "Inter Fallback A",sans-serif;line-height:1.08;margin:0 0 .5em;text-transform:uppercase;letter-spacing:.01em}
 h1{font-size:clamp(2.4rem,7vw,4.4rem)}h2{font-size:clamp(1.9rem,4.5vw,2.9rem)}h3{font-size:1.4rem}
 .wrap{max-width:1160px;margin:0 auto;padding:0 20px}
 .banner{background:#111;color:#fff;font-size:13px;text-align:center;padding:7px 12px}.banner b{color:var(--yel2)}
@@ -11,8 +11,8 @@ h1{font-size:clamp(2.4rem,7vw,4.4rem)}h2{font-size:clamp(1.9rem,4.5vw,2.9rem)}h3
 .top b{color:var(--yel2)}
 header.nav{position:sticky;top:0;z-index:30;background:#fff;border-bottom:3px solid var(--yel);box-shadow:0 2px 12px #0001}
 header.nav .wrap{display:flex;align-items:center;justify-content:space-between;height:68px}
-.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.6rem;text-transform:uppercase;color:var(--navy)}
-.logo svg{width:30px;height:30px}.logo small{display:block;font:600 10px Inter,sans-serif;letter-spacing:.12em;color:var(--mut)}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font-family:'Barlow Condensed', "Barlow Condensed Fallback", "Barlow Condensed Fallback A",sans-serif;font-weight:800;font-size:1.6rem;text-transform:uppercase;color:var(--navy)}
+.logo svg{width:30px;height:30px}.logo small{display:block;font:600 10px Inter, "Inter Fallback", "Inter Fallback A",sans-serif;letter-spacing:.12em;color:var(--mut)}
 nav ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}nav a{display:block;padding:8px 12px;text-decoration:none;font-weight:600;font-size:15px;border-radius:6px}
 nav a:hover,nav a[aria-current]{background:var(--bg);color:var(--navy)}nav a[aria-current]{box-shadow:inset 0 -3px var(--yel)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:var(--yel);color:#111;font-weight:800;text-decoration:none;border:0;border-radius:8px;padding:14px 22px;font-size:16px;cursor:pointer;font-family:inherit}
@@ -26,7 +26,7 @@ nav a:hover,nav a[aria-current]{background:var(--bg);color:var(--navy)}nav a[ari
 .hero h1 em{font-style:normal;color:var(--yel2)}
 .cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
 .free{display:grid;grid-template-columns:repeat(3,1fr);background:var(--yel)}
-.free a{padding:18px 12px;text-align:center;font-family:'Barlow Condensed',sans-serif;font-weight:800;font-size:1.35rem;text-transform:uppercase;text-decoration:none;color:#111;border-right:1px solid #0002;line-height:1.1}
+.free a{padding:18px 12px;text-align:center;font-family:'Barlow Condensed', "Barlow Condensed Fallback", "Barlow Condensed Fallback A",sans-serif;font-weight:800;font-size:1.35rem;text-transform:uppercase;text-decoration:none;color:#111;border-right:1px solid #0002;line-height:1.1}
 .free a:last-child{border:0}.free a:hover{background:var(--yel2)}
 section{padding:64px 0}section.alt{background:var(--bg)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:24px}

@@ -1,6 +1,6 @@
 :root{--m:#430304;--md:#2b0203;--r:#93361c;--tan:#e3ae86;--gold:#fcb900;--cream:#faf3eb;--ink:#2a2220;--mut:#5d5250;--ln:#e8dccf}
 *{box-sizing:border-box}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{margin:0;font:400 17px/1.65 Rubik,system-ui,sans-serif;color:var(--ink);background:#fff;padding-bottom:0}
+body{margin:0;font:400 17px/1.65 Rubik, "Rubik Fallback", "Rubik Fallback A",system-ui,sans-serif;color:var(--ink);background:#fff;padding-bottom:0}
 img{max-width:100%;height:auto;display:block}a{color:var(--r)}h1,h2,h3{font-weight:700;line-height:1.15;margin:0 0 .6em;color:var(--m);letter-spacing:-.01em}
 h1{font-size:clamp(2rem,5vw,3.4rem)}h2{font-size:clamp(1.6rem,3.2vw,2.3rem)}h3{font-size:1.2rem}p{margin:0 0 1em}
 .wrap{max-width:1180px;margin:0 auto;padding:0 20px}.narrow{max-width:800px}
@@ -19,7 +19,7 @@ h1{font-size:clamp(2rem,5vw,3.4rem)}h2{font-size:clamp(1.6rem,3.2vw,2.3rem)}h3{f
 .dd{position:absolute;top:100%;left:0;min-width:270px;background:#fff;border:1px solid var(--ln);border-top:3px solid var(--m);padding:8px 0!important;display:none!important;flex-direction:column;align-items:stretch!important;gap:0!important;box-shadow:0 8px 24px rgba(0,0,0,.08)}
 .has-dd:hover .dd,.has-dd:focus-within .dd{display:flex!important}.dd a{padding:8px 18px}.dd-all a{border-top:1px solid var(--ln);margin-top:6px;color:var(--r);font-weight:500}
 .mn-chk,.burger{display:none}
-.btn{display:inline-block;background:var(--m);color:#fff;text-decoration:none;font-weight:500;padding:14px 26px;border:2px solid var(--m);border-radius:4px;font:500 16px Rubik,sans-serif;cursor:pointer;text-align:center}
+.btn{display:inline-block;background:var(--m);color:#fff;text-decoration:none;font-weight:500;padding:14px 26px;border:2px solid var(--m);border-radius:4px;font:500 16px Rubik, "Rubik Fallback", "Rubik Fallback A",sans-serif;cursor:pointer;text-align:center}
 .btn:hover{background:var(--md)}.btn-sm{padding:9px 16px;font-size:15px}.btn-gold{background:var(--gold);border-color:var(--gold);color:var(--m);font-weight:700}.btn-gold:hover{background:#e5a800}
 .btn-white{background:#fff;border-color:#fff;color:var(--m);font-weight:700}.btn-white:hover{background:var(--cream)}
 .btn-line{background:transparent;border-color:#fff;color:#fff}.btn-line:hover{background:rgba(255,255,255,.12)}
@@ -37,9 +37,9 @@ h1{font-size:clamp(2rem,5vw,3.4rem)}h2{font-size:clamp(1.6rem,3.2vw,2.3rem)}h3{f
 .svc{padding:22px 24px 22px 0;border-bottom:1px solid var(--ln)}.svc h3{margin-bottom:.5em}.svc-l{display:flex;flex-wrap:wrap;gap:6px 16px}.svc-l a{font-weight:500;font-size:15px}
 .more{margin-top:36px}
 .picker{margin:22px 0 18px}.picker-t{font-weight:500;color:var(--m);margin-bottom:10px}.chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{font:400 14px Rubik,sans-serif;background:#fff;border:1px solid #c9b8a6;border-radius:999px;padding:7px 14px;cursor:pointer;color:var(--ink)}.chip:hover{border-color:var(--m)}.chip.on{background:var(--m);border-color:var(--m);color:#fff}
+.chip{font:400 14px Rubik, "Rubik Fallback", "Rubik Fallback A",sans-serif;background:#fff;border:1px solid #c9b8a6;border-radius:999px;padding:7px 14px;cursor:pointer;color:var(--ink)}.chip:hover{border-color:var(--m)}.chip.on{background:var(--m);border-color:var(--m);color:#fff}
 .qform{display:grid;grid-template-columns:1fr 1fr;gap:14px}.qform label{font-size:14px;font-weight:500;color:var(--m);display:flex;flex-direction:column;gap:5px}.qform .full,.qform .btn,.thanks{grid-column:1/-1}
-.qform input,.qform select,.qform textarea{font:400 16px Rubik,sans-serif;padding:12px;border:1px solid #c9b8a6;border-radius:4px;background:#fff;width:100%;color:var(--ink)}
+.qform input,.qform select,.qform textarea{font:400 16px Rubik, "Rubik Fallback", "Rubik Fallback A",sans-serif;padding:12px;border:1px solid #c9b8a6;border-radius:4px;background:#fff;width:100%;color:var(--ink)}
 .qform input:focus,.qform select:focus,.qform textarea:focus{outline:2px solid var(--r);outline-offset:1px}.qform .btn{justify-self:start}
 .thanks{background:#eaf4e5;border:1px solid #b9d8ae;padding:12px 14px;border-radius:4px;margin:0;color:#244a1a}
 .phead{background:var(--m);color:#f3e3d3;padding:64px 0 56px}.phead h1{color:#fff;margin-bottom:.35em}.phead .eyebrow{color:var(--tan)}.lead{font-size:1.15rem;max-width:760px;margin-bottom:0}.phead .hero-b{margin-top:24px}

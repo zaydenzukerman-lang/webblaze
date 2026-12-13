@@ -4,7 +4,7 @@ html{scroll-behavior:smooth}
 body{margin:0;font-family:Verdana,Geneva,"DejaVu Sans",sans-serif;font-size:15.5px;line-height:1.7;color:#2b2b2b;background:#fff;-webkit-text-size-adjust:100%}
 img{max-width:100%;height:auto;display:block}
 a{color:var(--gn)}
-h1,h2,h3,h4,.logo,.btn,.kick,.chip,.nv a{font-family:Barlow,Verdana,Geneva,sans-serif}
+h1,h2,h3,h4,.logo,.btn,.kick,.chip,.nv a{font-family:Barlow, "Barlow Fallback", "Barlow Fallback A",Verdana,Geneva,sans-serif}
 h1,h2,h3{line-height:1.12;margin:0 0 .5em;color:var(--bk)}
 h1{font-size:clamp(30px,4.6vw,50px);font-weight:800;text-transform:uppercase;letter-spacing:.01em}
 h2{font-size:clamp(24px,3vw,34px);font-weight:800;text-transform:uppercase}
@@ -62,10 +62,10 @@ a.chip:hover,button.chip:hover{border-color:var(--gn);border-bottom-color:var(--
 .keys.k3{grid-template-columns:repeat(3,1fr)}
 .key{display:flex;flex-direction:column;gap:8px;background:#262626;color:#ddd;text-decoration:none;border-radius:10px;padding:20px 18px 16px;border:1px solid #444;border-bottom:6px solid #0b0b0b;box-shadow:0 6px 14px rgba(0,0,0,.18);transition:transform .15s,border-color .15s}
 .key:hover{transform:translateY(-3px);border-color:var(--gb)}
-.kn{width:34px;height:34px;border-radius:6px;background:var(--gn);color:#fff;font:800 18px Barlow,Verdana,sans-serif;display:grid;place-items:center}
-.kt{font:700 20px/1.15 Barlow,Verdana,sans-serif;color:#fff;text-transform:uppercase}
+.kn{width:34px;height:34px;border-radius:6px;background:var(--gn);color:#fff;font:800 18px Barlow, "Barlow Fallback", "Barlow Fallback A",Verdana,sans-serif;display:grid;place-items:center}
+.kt{font:700 20px/1.15 Barlow, "Barlow Fallback", "Barlow Fallback A",Verdana,sans-serif;color:#fff;text-transform:uppercase}
 .kl{font-size:13px;line-height:1.5;color:#a9a9a9;flex:1}
-.kg{font:700 14px Barlow,Verdana,sans-serif;color:var(--gb);text-transform:uppercase;letter-spacing:.06em}
+.kg{font:700 14px Barlow, "Barlow Fallback", "Barlow Fallback A",Verdana,sans-serif;color:var(--gb);text-transform:uppercase;letter-spacing:.06em}
 .sh,.mt{margin-top:40px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:48px}
 .band{background:var(--bk);color:#fff;border-top:4px solid var(--gn)}
@@ -83,7 +83,7 @@ a.chip:hover,button.chip:hover{border-color:var(--gn);border-bottom-color:var(--
 .clr{clear:both}
 .nl{padding-left:0;list-style:none;counter-reset:n;display:grid;gap:8px}
 .nl li{counter-increment:n;padding-left:44px;position:relative}
-.nl li:before{content:counter(n);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:6px;background:var(--ch);color:#fff;font:800 16px/30px Barlow,Verdana,sans-serif;text-align:center;border-bottom:3px solid #000}
+.nl li:before{content:counter(n);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:6px;background:var(--ch);color:#fff;font:800 16px/30px Barlow, "Barlow Fallback", "Barlow Fallback A",Verdana,sans-serif;text-align:center;border-bottom:3px solid #000}
 .nl a{color:#222;text-decoration:none;font-weight:700}.nl a:hover{color:var(--gn)}
 .prose{overflow:hidden}
 .svhero img{width:100%;height:clamp(200px,32vw,380px);object-fit:cover;border-radius:10px;border-bottom:6px solid var(--gn);margin-bottom:36px}
@@ -91,7 +91,7 @@ a.chip:hover,button.chip:hover{border-color:var(--gn);border-bottom-color:var(--
 .sgrid .prose{max-width:none;overflow:visible}
 .phot{width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;border-radius:10px;margin:0 0 8px;border-bottom:6px solid var(--gn)}
 .sline{background:var(--gl);border:1px solid #d6d6d6;padding:14px 20px;margin:0 0 22px;border-radius:8px}
-.sline span{font:700 13px Barlow,sans-serif;text-transform:uppercase;letter-spacing:.1em;color:var(--gn)}
+.sline span{font:700 13px Barlow, "Barlow Fallback", "Barlow Fallback A",sans-serif;text-transform:uppercase;letter-spacing:.1em;color:var(--gn)}
 .sline p{margin:2px 0 0;font-weight:700;font-size:18px;color:#111}
 aside{position:sticky;top:100px;display:grid;gap:20px}
 .card{background:#fff;border:1px solid #d5d5d3;border-radius:8px;padding:22px;box-shadow:0 6px 18px rgba(0,0,0,.06)}
@@ -99,12 +99,12 @@ aside{position:sticky;top:100px;display:grid;gap:20px}
 .ml{margin:0;padding-left:22px;display:grid;gap:6px;font-size:14.5px;line-height:1.45}
 .ml a{color:#222;text-decoration:none}.ml a:hover{color:var(--gn);text-decoration:underline}
 .areas{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:26px 0}
-.area{background:var(--ch);color:#fff;padding:18px;border-radius:8px;border-bottom:5px solid var(--gn);font:700 20px Barlow,sans-serif;text-transform:uppercase;display:flex;gap:10px;align-items:center}
+.area{background:var(--ch);color:#fff;padding:18px;border-radius:8px;border-bottom:5px solid var(--gn);font:700 20px Barlow, "Barlow Fallback", "Barlow Fallback A",sans-serif;text-transform:uppercase;display:flex;gap:10px;align-items:center}
 .pin{width:12px;height:12px;border-radius:50%;background:var(--gb);flex:none}
 .cgrid{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
 .big-call{background:var(--ch);color:#ddd;border-color:#333;border-top-color:var(--gb)}
 .big-call a{color:#fff}.big-call .kick{color:var(--gb);margin:0}
-.phone{display:block;font:800 clamp(32px,5vw,46px)/1.1 Barlow,sans-serif;text-decoration:none;margin:4px 0 12px}
+.phone{display:block;font:800 clamp(32px,5vw,46px)/1.1 Barlow, "Barlow Fallback", "Barlow Fallback A",sans-serif;text-decoration:none;margin:4px 0 12px}
 .addr{color:#fff;font-weight:700;margin-bottom:0}
 .map{margin:22px 0}.map iframe{width:100%;height:300px;border:0;border-radius:8px}
 .fl-c img{width:100%;max-width:560px;height:auto;border-radius:10px;border-bottom:6px solid var(--gn)}

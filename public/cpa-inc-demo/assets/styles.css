@@ -10,8 +10,8 @@
   --gold-ink:#80642d;        /* small gold TEXT on cream (4.7:1) */
   --line:#e4d6c0;
   --maxw:1240px;
-  --sans:'Poppins',system-ui,-apple-system,Segoe UI,sans-serif;
-  --serif:'Fraunces',Georgia,'Times New Roman',serif;
+  --sans:'Poppins', "Poppins Fallback", "Poppins Fallback A",system-ui,-apple-system,Segoe UI,sans-serif;
+  --serif:'Fraunces', "Fraunces Fallback", "Fraunces Fallback A",Georgia,'Times New Roman',serif;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}

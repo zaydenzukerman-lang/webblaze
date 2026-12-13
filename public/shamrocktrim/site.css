@@ -3,10 +3,10 @@
 --rainbow:linear-gradient(90deg,#1d7a46,#2f9e5e,#b9793a,#1d7a46)}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
-body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--txt);background:var(--bg);line-height:1.65;font-size:16.5px;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body{font-family:Inter, "Inter Fallback", "Inter Fallback A",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--txt);background:var(--bg);line-height:1.65;font-size:16.5px;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 img{max-width:100%;height:auto;display:block}
 a{color:var(--green2)}
-h1,h2,h3,h4{font-family:Archivo,Inter,system-ui,sans-serif;color:var(--ink);line-height:1.12;letter-spacing:-.015em}
+h1,h2,h3,h4{font-family:Archivo, "Archivo Fallback", "Archivo Fallback A",Inter, "Inter Fallback", "Inter Fallback A",system-ui,sans-serif;color:var(--ink);line-height:1.12;letter-spacing:-.015em}
 h1{font-size:clamp(34px,5.4vw,60px);font-weight:800}
 h2{font-size:clamp(28px,3.4vw,42px);font-weight:800;margin-bottom:16px}
 h3{font-size:20px;font-weight:700}
@@ -33,8 +33,8 @@ p+p{margin-top:14px}
 .nav{display:flex;align-items:center;gap:18px;height:74px}
 .logo{margin-right:auto;flex-shrink:0;display:flex;align-items:center;gap:10px;text-decoration:none}
 .logo img{height:52px;width:auto;border-radius:6px}
-.logo-text{font-family:Archivo,sans-serif;font-weight:800;color:var(--ink);font-size:16px;line-height:1.15}
-.logo-text small{display:block;font-family:Inter,sans-serif;font-weight:600;font-size:11px;color:var(--green);letter-spacing:.06em;text-transform:uppercase}
+.logo-text{font-family:Archivo, "Archivo Fallback", "Archivo Fallback A",sans-serif;font-weight:800;color:var(--ink);font-size:16px;line-height:1.15}
+.logo-text small{display:block;font-family:Inter, "Inter Fallback", "Inter Fallback A",sans-serif;font-weight:600;font-size:11px;color:var(--green);letter-spacing:.06em;text-transform:uppercase}
 .links{display:flex;list-style:none;gap:4px}
 .links a{display:block;padding:8px 10px;border-radius:8px;color:var(--ink);font-weight:600;font-size:14.5px;text-decoration:none;white-space:nowrap}
 .links a:hover{background:var(--soft)}
@@ -81,7 +81,7 @@ p+p{margin-top:14px}
 .fgrid4{display:grid;grid-template-columns:repeat(4,1fr)}
 .fgrid4>div{padding:26px 20px;border-left:1px solid rgba(255,255,255,.12)}
 .fgrid4>div:first-child{border-left:0}
-.fgrid4 b{display:block;font-family:Archivo,sans-serif;font-size:18px}
+.fgrid4 b{display:block;font-family:Archivo, "Archivo Fallback", "Archivo Fallback A",sans-serif;font-size:18px}
 .fgrid4 span{display:block;color:#bcd4c5;font-size:14px;margin-top:4px;line-height:1.45}
 @media(max-width:860px){.fgrid4{grid-template-columns:1fr 1fr}.fgrid4>div:nth-child(3){border-left:0}.fgrid4>div:nth-child(n+3){border-top:1px solid rgba(255,255,255,.12)}}
 
@@ -109,7 +109,7 @@ blockquote{border-left:3px solid var(--green);padding-left:18px;color:var(--ink)
 .svc:before{content:"";position:absolute;left:0;right:0;top:0;height:4px;border-radius:var(--r) var(--r) 0 0;background:var(--rainbow);opacity:0;transition:opacity .2s}
 .svc:hover,.svc.on{border-color:var(--green);box-shadow:0 12px 28px rgba(20,30,22,.1);transform:translateY(-2px)}
 .svc:hover:before,.svc.on:before{opacity:1}
-.svc-n{font-family:Archivo,sans-serif;font-weight:800;color:var(--green);font-size:14px}
+.svc-n{font-family:Archivo, "Archivo Fallback", "Archivo Fallback A",sans-serif;font-weight:800;color:var(--green);font-size:14px}
 .svc h3{font-size:17px}
 .svc p{font-size:14px;color:var(--mut);line-height:1.5;flex:1}
 .svc-cta{font-weight:700;color:var(--tan2);font-size:13.5px}
@@ -144,7 +144,7 @@ blockquote{border-left:3px solid var(--green);padding-left:18px;color:var(--ink)
 /* about */
 .timeline{margin:24px 0;display:grid;gap:12px}
 .timeline div{display:grid;grid-template-columns:76px 1fr;gap:14px;align-items:start;padding:14px 0;border-top:1px solid var(--line)}
-.timeline b{font-family:Archivo,sans-serif;font-size:20px;color:var(--green)}
+.timeline b{font-family:Archivo, "Archivo Fallback", "Archivo Fallback A",sans-serif;font-size:20px;color:var(--green)}
 
 /* services hub */
 .slist{list-style:none;margin-top:20px;border-top:1px solid var(--line)}

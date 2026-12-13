@@ -13,10 +13,10 @@
   --ink-soft:#5D6079;
   --line:#EBE3D2;
   --radius:16px;
-  --display:'Alfa Slab One',serif;
-  --script:'Yellowtail',cursive;
-  --caps:'Oswald',sans-serif;
-  --body:'Karla',sans-serif;
+  --display:'Alfa Slab One', "Alfa Slab One Fallback", "Alfa Slab One Fallback A",serif;
+  --script:'Yellowtail', "Yellowtail Fallback", "Yellowtail Fallback A",cursive;
+  --caps:'Oswald', "Oswald Fallback", "Oswald Fallback A",sans-serif;
+  --body:'Karla', "Karla Fallback", "Karla Fallback A",sans-serif;
 }
 *{margin:0;padding:0;box-sizing:border-box;}
 html{scroll-behavior:smooth;}

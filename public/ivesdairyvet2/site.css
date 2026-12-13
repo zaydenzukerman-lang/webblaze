@@ -8,8 +8,8 @@
   --line:#D9CBB4; --line-soft:#E8DECB;
   --teal:#2E6B74; --teal-dark:#245660;
   --green:#13733a; --green-dark:#0F6332;
-  --serif:'Cormorant Garamond',Georgia,serif;
-  --sans:'Poppins',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --serif:'Cormorant Garamond', "Cormorant Garamond Fallback", "Cormorant Garamond Fallback A",Georgia,serif;
+  --sans:'Poppins', "Poppins Fallback", "Poppins Fallback A",system-ui,-apple-system,'Segoe UI',sans-serif;
   --maxw:1180px;
 }
 *{box-sizing:border-box}

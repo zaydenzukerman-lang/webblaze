@@ -18,7 +18,7 @@ img{height:auto;display:block;max-width:100%}
 html{scroll-behavior:smooth}
 body{
   margin:0;
-  font-family:"Inter",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  font-family:"Inter", "Inter Fallback", "Inter Fallback A",system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
   color:var(--text);
   background:var(--paper);
   -webkit-font-smoothing:antialiased;
@@ -26,7 +26,7 @@ body{
   padding-bottom:64px; /* room for sticky mobile call bar */
 }
 h1,h2,h3,h4{
-  font-family:"Fraunces",Georgia,serif;
+  font-family:"Fraunces", "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif;
   line-height:1.12;
   color:var(--ink);
   margin:0 0 .5em;
@@ -70,8 +70,8 @@ header.site{
 }
 .brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:#fff}
 .brand img{width:46px;height:auto;border-radius:8px}
-.brand .name{font-family:"Fraunces",serif;font-weight:600;font-size:1.05rem;line-height:1.15;color:#fff}
-.brand .name small{display:block;font-family:Inter,sans-serif;font-weight:500;font-size:.68rem;color:#cbb892;letter-spacing:.06em;text-transform:uppercase}
+.brand .name{font-family:"Fraunces", "Fraunces Fallback", "Fraunces Fallback A",serif;font-weight:600;font-size:1.05rem;line-height:1.15;color:#fff}
+.brand .name small{display:block;font-family:Inter, "Inter Fallback", "Inter Fallback A",sans-serif;font-weight:500;font-size:.68rem;color:#cbb892;letter-spacing:.06em;text-transform:uppercase}
 nav.links{display:flex;align-items:center;gap:15px}
 nav.links a{
   color:#eee6d8;text-decoration:none;font-size:.86rem;font-weight:600;
@@ -249,7 +249,7 @@ form.preview-form .note{font-size:.82rem;color:var(--muted)}
 /* footer */
 footer.site{background:var(--ink);color:#cfc7b7;padding:50px 0 20px;margin-top:40px}
 footer.site .cols{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:28px;margin-bottom:30px}
-footer.site h4{color:#fff;font-size:.95rem;margin-bottom:12px;font-family:Inter,sans-serif;letter-spacing:.03em;text-transform:uppercase}
+footer.site h4{color:#fff;font-size:.95rem;margin-bottom:12px;font-family:Inter, "Inter Fallback", "Inter Fallback A",sans-serif;letter-spacing:.03em;text-transform:uppercase}
 footer.site a{color:#cfc7b7;text-decoration:none;font-size:.92rem;display:block;margin-bottom:8px}
 footer.site a:hover{color:var(--orange)}
 footer.site .badges{display:flex;gap:10px;margin-top:10px;flex-wrap:wrap}

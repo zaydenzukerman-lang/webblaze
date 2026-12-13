@@ -1,11 +1,11 @@
 :root{--g:#0b4a26;--g2:#0f6b36;--g3:#e8f1ea;--gold:#f6c51b;--gold2:#ffd84d;--ink:#141812;--mut:#56605a;--cream:#fbf8ef;--card:#fff;--line:#e3e0d3;--pbg:#d0d6d3;--r:14px}
 *{margin:0;padding:0;box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%;scroll-padding-top:84px}
-body{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--cream);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body{font-family:Inter, "Inter Fallback", "Inter Fallback A",system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--cream);color:var(--ink);line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 img{max-width:100%;height:auto;display:block}
 a{color:var(--g2)}
 button,input,select,textarea{font:inherit;color:inherit}
-h1,h2,h3{font-family:Fraunces,Georgia,serif;line-height:1.08;letter-spacing:-.01em}
+h1,h2,h3{font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif;line-height:1.08;letter-spacing:-.01em}
 h1{font-size:clamp(2.3rem,5.6vw,4.2rem);font-weight:800}
 h2{font-size:clamp(1.7rem,3.4vw,2.5rem);font-weight:800}
 h3{font-size:1.25rem;font-weight:600}
@@ -48,7 +48,7 @@ h3{font-size:1.25rem;font-weight:600}
 /* ribbon */
 .ribbon{background:var(--gold);color:#1b1a06}
 .ribbon-in{display:flex;align-items:center;gap:18px;padding:16px 20px;flex-wrap:wrap}
-.ribbon p{font-family:Fraunces,Georgia,serif;font-weight:800;font-size:1.15rem}
+.ribbon p{font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif;font-weight:800;font-size:1.15rem}
 .ribbon ul{list-style:none;display:flex;flex-wrap:wrap;gap:8px}
 .ribbon li{background:rgba(0,0,0,.08);border-radius:999px;padding:5px 13px;font-weight:600;font-size:.9rem}
 /* shop */
@@ -98,7 +98,7 @@ details p{margin-top:8px;color:var(--mut)}
 .sum-list li b{white-space:nowrap}
 .sum-empty{color:var(--mut);justify-content:flex-start!important}
 .sum-total{display:flex;justify-content:space-between;align-items:baseline;font-size:1.05rem;margin:6px 0}
-.sum-total b{font-size:1.5rem;font-family:Fraunces,Georgia,serif}
+.sum-total b{font-size:1.5rem;font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif}
 .sum-note{font-size:.78rem;color:var(--mut);margin-bottom:14px}
 .linkbtn{display:block;margin:10px auto 0;background:none;border:0;color:var(--mut);text-decoration:underline;cursor:pointer;font-size:.85rem}
 .minibar{display:none}
@@ -125,7 +125,7 @@ details p{margin-top:8px;color:var(--mut)}
 .rt-grid a{display:flex;flex-direction:column;gap:6px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:var(--r);padding:18px;text-decoration:none;color:var(--ink);transition:transform .15s}
 .rt-grid a:hover{transform:translateY(-2px)}
 .rt-grid span{font-size:.78rem;font-weight:700;color:var(--g2);text-transform:uppercase;letter-spacing:.08em}
-.rt-grid b{font-family:Fraunces,Georgia,serif;font-size:1.15rem;line-height:1.2}
+.rt-grid b{font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif;font-size:1.15rem;line-height:1.2}
 /* page heads */
 .phead{position:relative;color:#fff;background:var(--g);overflow:hidden}
 .phead-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -168,7 +168,7 @@ details p{margin-top:8px;color:var(--mut)}
 .cinfo{display:grid;gap:14px}
 .cbox{display:grid;gap:3px;background:#fff;border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:var(--r);padding:18px 20px;text-decoration:none;color:var(--ink)}
 .cbox span{font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--g2)}
-.cbox b{font-size:1.2rem;font-family:Fraunces,Georgia,serif}
+.cbox b{font-size:1.2rem;font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif}
 .cbox em{font-style:normal;color:var(--mut);font-size:.92rem}
 .brk{overflow-wrap:anywhere}
 .contact .form{border:1px solid var(--line);box-shadow:0 12px 30px rgba(20,40,25,.06)}

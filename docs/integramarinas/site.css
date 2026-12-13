@@ -4,8 +4,8 @@
   --mist:#8fafc4; --mist-2:#c9d9e4; --gold:#fcb52e; --gold-d:#936308;
   --sand:#f6f2ea; --paper:#fbfaf7; --ink:#14212c; --muted:#5b6b78; --line:#e3e0d8;
   --r:18px; --shadow:0 20px 50px -24px rgba(7,19,30,.45);
-  --serif:"Cormorant Garamond",Georgia,"Times New Roman",serif;
-  --sans:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --serif:"Cormorant Garamond", "Cormorant Garamond Fallback", "Cormorant Garamond Fallback A",Georgia,"Times New Roman",serif;
+  --sans:"Manrope", "Manrope Fallback", "Manrope Fallback A",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 }
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}

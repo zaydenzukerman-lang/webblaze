@@ -1,7 +1,7 @@
 *{box-sizing:border-box}img{max-width:100%;height:auto;display:block}html{scroll-behavior:smooth}
 :root{--n:#12202f;--s:#4f7396;--sd:#3a5a78;--a:#e3a82b;--bg:#f2f4f6}
-body{margin:0;font:16px/1.6 Inter,system-ui,sans-serif;color:#222;background:#fff;padding-bottom:64px}
-a{color:var(--sd)}h1,h2,h3{font-family:"Barlow Condensed",Inter,sans-serif;line-height:1.1;margin:0 0 .5em;color:var(--n)}
+body{margin:0;font:16px/1.6 Inter, "Inter Fallback", "Inter Fallback A",system-ui,sans-serif;color:#222;background:#fff;padding-bottom:64px}
+a{color:var(--sd)}h1,h2,h3{font-family:"Barlow Condensed", "Barlow Condensed Fallback", "Barlow Condensed Fallback A",Inter, "Inter Fallback", "Inter Fallback A",sans-serif;line-height:1.1;margin:0 0 .5em;color:var(--n)}
 h1{font-size:clamp(2.2rem,6vw,3.8rem)}h2{font-size:2rem}h3{font-size:1.4rem}.w{max-width:1100px;margin:0 auto;padding:0 20px}
 .pv{background:#111;color:#fff;text-align:center;font-size:13px;padding:7px 10px}
 .hd{background:var(--n);position:sticky;top:0;z-index:20}.hdin{display:flex;align-items:center;justify-content:space-between;min-height:80px}
@@ -11,10 +11,10 @@ h1{font-size:clamp(2.2rem,6vw,3.8rem)}h2{font-size:2rem}h3{font-size:1.4rem}.w{m
 .ph:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(18,32,47,.88),rgba(18,32,47,.35))}
 .hin,.ptop .w{position:relative;z-index:2}.hero{padding:110px 0 100px}.ptop{padding:70px 0}.hero h1,.ptop h1{color:#fff;max-width:720px}.lead,.ptop p{font-size:1.15rem;max-width:620px}
 .eb{color:var(--a);font-weight:600;text-transform:uppercase;letter-spacing:.1em;margin:0 0 8px}
-.btn{display:inline-block;background:var(--a);color:#1a1a1a;border:0;padding:13px 24px;border-radius:8px;font:600 16px Inter,sans-serif;text-decoration:none;cursor:pointer;margin:4px 6px 4px 0}
+.btn{display:inline-block;background:var(--a);color:#1a1a1a;border:0;padding:13px 24px;border-radius:8px;font:600 16px Inter, "Inter Fallback", "Inter Fallback A",sans-serif;text-decoration:none;cursor:pointer;margin:4px 6px 4px 0}
 .btn.ghost{background:transparent;color:#fff;border:2px solid #fff}.btn.ghost.dk{color:var(--n);border-color:var(--n)}.bt{margin-top:20px}
 .sec{padding:60px 0}.alt{background:var(--bg)}blockquote{margin:0;font:italic 1.35rem/1.6 Georgia,serif;color:var(--n);border-left:4px solid var(--a);padding-left:20px}
-.mut{color:#666}.chips{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.chip{border:1px solid var(--s);background:#fff;color:var(--n);padding:10px 16px;border-radius:30px;font:500 15px Inter;cursor:pointer}.chip.on{background:var(--n);color:#fff}
+.mut{color:#666}.chips{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0}.chip{border:1px solid var(--s);background:#fff;color:var(--n);padding:10px 16px;border-radius:30px;font:500 15px Inter, "Inter Fallback", "Inter Fallback A";cursor:pointer}.chip.on{background:var(--n);color:#fff}
 .card{background:#fff;border:1px solid #dde2e7;border-radius:12px;padding:26px;box-shadow:0 4px 18px rgba(0,0,0,.05)}label{display:block;font-size:14px;font-weight:500;margin:0 0 12px}
 input,select,textarea{display:block;width:100%;margin-top:4px;padding:10px;border:1px solid #bcc5cd;border-radius:6px;font:inherit}fieldset{border:1px solid #dde2e7;border-radius:8px;margin:0 0 16px;padding:14px;min-width:0}legend{font-weight:600;padding:0 6px}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}.f{border-top:3px solid var(--s);padding-top:12px}

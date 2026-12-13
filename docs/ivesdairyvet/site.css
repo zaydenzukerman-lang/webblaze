@@ -4,7 +4,7 @@
   --green:#3E6B46;--green-2:#4E8257;--green-tint:#E9F0E8;
   --star:#C98A2B;
   --maxw:1180px;--read:760px;--radius:4px;--radius-lg:8px;--pill:999px;
-  --serif:'Cormorant Garamond',Georgia,serif;--sans:'Mulish',system-ui,-apple-system,Segoe UI,sans-serif;
+  --serif:'Cormorant Garamond', "Cormorant Garamond Fallback", "Cormorant Garamond Fallback A",Georgia,serif;--sans:'Mulish', "Mulish Fallback", "Mulish Fallback A",system-ui,-apple-system,Segoe UI,sans-serif;
   --shadow:0 30px 70px -40px rgba(27,26,23,.5);--shadow-sm:0 16px 40px -24px rgba(27,26,23,.35);
   --ease:cubic-bezier(.22,1,.36,1);
 }

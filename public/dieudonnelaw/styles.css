@@ -5,8 +5,8 @@
   --navy:#0e2a47; --navy-2:#153a5e;
   --gold:#c9a227; --gold-d:#826816; --gold-l:#f6eed7;
   --radius:14px; --shadow:0 10px 30px rgba(14,42,71,.1);
-  --serif:"Source Serif 4", Georgia, "Times New Roman", serif;
-  --sans:Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --serif:"Source Serif 4", "Source Serif 4 Fallback", "Source Serif 4 Fallback A", Georgia, "Times New Roman", serif;
+  --sans:Inter, "Inter Fallback", "Inter Fallback A", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
@@ -32,7 +32,7 @@ p{margin:0 0 1em}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
 .emblem{width:36px;height:36px;color:var(--navy)}
 .brand-txt{display:flex;flex-direction:column;line-height:1}
-.brand-name{font:700 1.18rem/1.1 "Zilla Slab", Rockwell, Georgia, serif;letter-spacing:.01em}
+.brand-name{font:700 1.18rem/1.1 "Zilla Slab", "Zilla Slab Fallback", "Zilla Slab Fallback A", Rockwell, Georgia, serif;letter-spacing:.01em}
 .brand-sub{font:500 .74rem/1.2 var(--serif);letter-spacing:.06em;margin-top:3px;color:var(--ink-2)}
 .brand-light,.brand-light .emblem,.brand-light .brand-sub{color:#fff}
 .nav-links{display:flex;align-items:center;gap:26px}

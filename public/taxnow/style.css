@@ -1,7 +1,7 @@
 
 :root{--blue:#08478f;--ink:#0b2a4d;--green:#74b733;--gd:#487d19;--paper:#f6f8fa;--line:#d9e1ea}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;font-family:Poppins,system-ui,sans-serif;color:#1c2b3a;line-height:1.6;background:#fff;padding-bottom:64px}
+body{margin:0;font-family:Poppins, "Poppins Fallback", "Poppins Fallback A",system-ui,sans-serif;color:#1c2b3a;line-height:1.6;background:#fff;padding-bottom:64px}
 img{max-width:100%;height:auto;display:block}a{color:var(--blue)}
 .bn{background:#111;color:#fff;font-size:13px;text-align:center;padding:7px 10px}
 .wrap{max-width:1160px;margin:0 auto;padding:0 20px}
