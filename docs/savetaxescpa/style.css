@@ -1,10 +1,10 @@
 :root{--ink:#2b1f19;--mut:#6b5b50;--mar:#7a1c1c;--mar2:#5f1414;--tan:#945b2c;--navy:#1f2f57;--bg:#fbf8f3;--alt:#f2ebe0;--line:#e2d8c8;--r:10px}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;font:17px/1.65 'Public Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-text-size-adjust:100%}
+body{margin:0;font:17px/1.65 'Public Sans', "Public Sans Fallback", "Public Sans Fallback A",system-ui,sans-serif;color:var(--ink);background:var(--bg);-webkit-text-size-adjust:100%}
 img{max-width:100%;height:auto;display:block}
 a{color:var(--mar)}
-h1,h2,h3,.bn{font-family:'Source Serif 4',Georgia,serif;line-height:1.2;margin:0 0 .5em;color:var(--ink)}
+h1,h2,h3,.bn{font-family:'Source Serif 4', "Source Serif 4 Fallback", "Source Serif 4 Fallback A",Georgia,serif;line-height:1.2;margin:0 0 .5em;color:var(--ink)}
 h1{font-size:clamp(2.1rem,5vw,3.4rem);font-weight:700}
 h2{font-size:clamp(1.5rem,3vw,2.1rem);font-weight:600}
 h3{font-size:1.15rem;font-weight:600}
@@ -26,7 +26,7 @@ h3{font-size:1.15rem;font-weight:600}
 .has-dd:hover .dd,.has-dd:focus-within .dd,.has-dd.open .dd{display:block}
 .dd a{display:block;padding:9px 12px;color:var(--ink);text-decoration:none;border-radius:6px;font-size:.93rem}
 .dd a:hover{background:var(--alt);color:var(--mar)}
-.btn{display:inline-block;background:var(--mar);color:#fff!important;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;border:2px solid var(--mar);font:600 1rem 'Public Sans',sans-serif;cursor:pointer}
+.btn{display:inline-block;background:var(--mar);color:#fff!important;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:8px;border:2px solid var(--mar);font:600 1rem 'Public Sans', "Public Sans Fallback", "Public Sans Fallback A",sans-serif;cursor:pointer}
 .btn:hover{background:var(--mar2);border-color:var(--mar2)}
 .btn.ghost{background:transparent;color:var(--mar)!important}
 .btn.ghost:hover{background:var(--alt)}
@@ -50,7 +50,7 @@ h3{font-size:1.15rem;font-weight:600}
 .pic img{border-radius:var(--r);width:100%}
 .tag{color:var(--navy);font-size:1.05rem}
 .chips{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:24px}
-.chip{background:#fff;border:1px solid var(--line);border-radius:999px;padding:9px 16px;font:500 .92rem 'Public Sans',sans-serif;color:var(--ink);cursor:pointer}
+.chip{background:#fff;border:1px solid var(--line);border-radius:999px;padding:9px 16px;font:500 .92rem 'Public Sans', "Public Sans Fallback", "Public Sans Fallback A",sans-serif;color:var(--ink);cursor:pointer}
 .chip:hover{border-color:var(--mar)}
 .chip.sel{background:var(--mar);color:#fff;border-color:var(--mar)}
 .frm{display:grid;gap:14px}
@@ -87,13 +87,13 @@ h3{font-size:1.15rem;font-weight:600}
 .prose li{margin-bottom:.6em}
 .lead2{font-size:1.2rem;color:var(--ink)}
 .wide{margin:0 0 24px}.wide img{border-radius:var(--r);width:100%;max-height:420px;object-fit:cover}
-blockquote{margin:1em 0;padding:4px 0 4px 20px;border-left:1px solid var(--tan);font-family:'Source Serif 4',serif;font-size:1.15rem;color:var(--navy)}
+blockquote{margin:1em 0;padding:4px 0 4px 20px;border-left:1px solid var(--tan);font-family:'Source Serif 4', "Source Serif 4 Fallback", "Source Serif 4 Fallback A",serif;font-size:1.15rem;color:var(--navy)}
 .map{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
 .map img{border:1px solid var(--line);border-radius:8px}
 address{font-style:normal}
 .ad{margin:18px 0 24px}
 .note{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:24px}
-.big{font:600 1.5rem 'Source Serif 4',serif;margin:0 0 24px;text-align:center}
+.big{font:600 1.5rem 'Source Serif 4', "Source Serif 4 Fallback", "Source Serif 4 Fallback A",serif;margin:0 0 24px;text-align:center}
 .more{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px 24px}
 .more a{display:block;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;font-weight:500}
 .ll{list-style:none;padding:0;margin:0}

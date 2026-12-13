@@ -11,7 +11,7 @@ Options: --pages = every page (default: homepage only)   -v = list the 5 biggest
 
 FAIL  first-load weight > 3 MB | LCP image has loading=lazy (delays the biggest paint) | LCP image > 500 KB | CLS > 0.1
 WARN  first-load weight > 1.5 MB | any single image > 300 KB | LCP image > 250 KB | image > 30 KB shipped at > 2.5x the pixels it is shown at
-      | Google Fonts loaded without scripts/fontfallback.py backups (font-swap jump on slow phones)
+      | Google Fonts loaded without scripts/fontfallback.py backups (font-swap jump on slow phones; --auto SKIP note counts)
 Timing is NOT measured (local server, busy Mac). For real numbers use Lighthouse on the live URL (see PLAYBOOK 12-07).
 """
 import os, sys, glob
@@ -99,7 +99,7 @@ def main(argv):
                 if res["cls"] > 0.1: F.append(f"CLS {res['cls']:.2f}")
                 # the swap jump only shows on a slow network (local fonts land instantly), so check the fix is in place
                 _h = open(fp, encoding="utf-8", errors="ignore").read()
-                if "fonts.googleapis.com/css" in _h and "data-font-fallback" not in _h:
+                if "fonts.googleapis.com/css" in _h and "data-font-fallback" not in _h and "font-fallback-skip" not in _h:
                     W.append("Google Fonts with no size-matched backup font (text jumps when the font lands on a slow phone): run scripts/fontfallback.py")
                 for sz, t, u in sizes:
                     if t == "image" and sz > 300 * KB and not (lcp and u == lcp["url"]): W.append(f"image {sz//KB} KB {u.rsplit('/',1)[-1]}")

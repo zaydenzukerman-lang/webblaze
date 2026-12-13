@@ -5,12 +5,12 @@ body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;back
 img{max-width:100%;height:auto;display:block}
 a{color:var(--blue-d)}
 button,input,select,textarea{font:inherit;color:inherit}
-h1,h2,h3,h4{font-family:Oswald,"Arial Narrow",Impact,sans-serif;font-weight:600;line-height:1.08;color:var(--ink);letter-spacing:.01em}
+h1,h2,h3,h4{font-family:Oswald, "Oswald Fallback", "Oswald Fallback A","Arial Narrow",Impact,sans-serif;font-weight:600;line-height:1.08;color:var(--ink);letter-spacing:.01em}
 h2{font-size:clamp(30px,4.4vw,46px)}
 h3{font-size:24px}
 p+p{margin-top:14px}
 .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
-.eyebrow{display:inline-block;font-family:Oswald,sans-serif;font-size:14px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:var(--blue);margin-bottom:12px}
+.eyebrow{display:inline-block;font-family:Oswald, "Oswald Fallback", "Oswald Fallback A",sans-serif;font-size:14px;font-weight:500;letter-spacing:.2em;text-transform:uppercase;color:var(--blue);margin-bottom:12px}
 .lead{font-size:18.5px;color:var(--mut);max-width:680px}
 .sec{padding:88px 0}
 .sec.alt{background:var(--bg2)}
@@ -37,11 +37,11 @@ p+p{margin-top:14px}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;gap:20px;height:78px}
 .brand{display:block;flex:none}.brand img{width:206px}
 .nav{display:flex;align-items:center;gap:6px}
-.nav a{font-family:Oswald,sans-serif;font-size:16px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:4px}
+.nav a{font-family:Oswald, "Oswald Fallback", "Oswald Fallback A",sans-serif;font-size:16px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:4px}
 .nav a:hover{color:var(--blue-d)}
 .nav a[aria-current=page]{color:var(--blue)}
 .top-call{display:flex;align-items:center;gap:10px}
-.top-call .num{font-family:Oswald,sans-serif;font-size:22px;font-weight:600;color:var(--ink);text-decoration:none;letter-spacing:.02em}
+.top-call .num{font-family:Oswald, "Oswald Fallback", "Oswald Fallback A",sans-serif;font-size:22px;font-weight:600;color:var(--ink);text-decoration:none;letter-spacing:.02em}
 .top-call .num small{display:block;font-family:Inter,sans-serif;font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);line-height:1}
 .menu-btn{display:none;background:none;border:0;width:44px;height:44px;border-radius:6px;cursor:pointer;align-items:center;justify-content:center}
 .menu-btn svg{width:26px;height:26px}
@@ -132,14 +132,14 @@ p+p{margin-top:14px}
 .area-tags svg{width:16px;height:16px;color:var(--blue)}
 .area-box{background:var(--ink);color:#d4e0e7;border-radius:12px;padding:40px}
 .area-box h3{color:#fff;font-size:30px;margin-bottom:12px}
-.area-box .big{font-family:Oswald,sans-serif;font-size:38px;color:#fff;text-decoration:none;display:block;margin:18px 0 6px;letter-spacing:.02em}
+.area-box .big{font-family:Oswald, "Oswald Fallback", "Oswald Fallback A",sans-serif;font-size:38px;color:#fff;text-decoration:none;display:block;margin:18px 0 6px;letter-spacing:.02em}
 .area-box .big:hover{color:#5fd0f0}
 
 /* about */
 .about-grid{display:grid;grid-template-columns:300px 1fr;gap:56px;align-items:start}
 .portrait{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:18px;text-align:center;position:sticky;top:110px}
 .portrait img{margin:0 auto;border-radius:8px;width:180px}
-.portrait b{display:block;margin-top:14px;font-family:Oswald,sans-serif;font-size:22px;color:var(--ink);font-weight:600}
+.portrait b{display:block;margin-top:14px;font-family:Oswald, "Oswald Fallback", "Oswald Fallback A",sans-serif;font-size:22px;color:var(--ink);font-weight:600}
 .portrait span{font-size:14px;color:var(--mut)}
 .prose h2{margin:44px 0 16px}
 .prose h2:first-child{margin-top:0}
@@ -147,7 +147,7 @@ p+p{margin-top:14px}
 .pull{border-left:4px solid var(--blue);background:var(--blue-l);padding:22px 26px;border-radius:0 10px 10px 0;font-size:18px;color:var(--ink);margin-top:22px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:30px}
 .stat{border:1px solid var(--line);border-radius:10px;padding:20px}
-.stat b{display:block;font-family:Oswald,sans-serif;font-size:32px;color:var(--blue);font-weight:600;line-height:1.1}
+.stat b{display:block;font-family:Oswald, "Oswald Fallback", "Oswald Fallback A",sans-serif;font-size:32px;color:var(--blue);font-weight:600;line-height:1.1}
 .stat span{font-size:14px;color:var(--mut)}
 
 /* gallery */
