@@ -108,7 +108,15 @@ def problem_lines(L):
     elif "down" in kinds:
         subj, line = "%s won't load" % d, "I tried to open %s a couple of times and it wouldn't load, so anyone searching for you right now hits a dead end." % d
     elif "placeholder" in kinds:
-        subj, line = "Your website still has placeholder text", "I was on %s and noticed it still shows template placeholder text (%s)." % (d, kinds["placeholder"].split(":", 1)[-1].strip()[:60])
+        # 12-13 Hermes: never print LeadFinder's raw evidence when it isn't a clean phrase. It can be a cut-off page snippet
+        # ('"FL Backsaver | Just another WordPress site Home About Us Our F"') or carry a site_verify note ('"Lorem ipsum" (in a
+        # slider/tab/hover box)'). A clean quote prints as before; a messy one prints only the stock phrase inside it, else none.
+        ev = re.search(r'"([^"]*)"', kinds["placeholder"]); ev = ev.group(1).strip() if ev else ""
+        if re.fullmatch(r"lorem ipsum( dolor sit amet)?|((web ?)?site is )?under construction|just another wordpress site", ev, re.I): q = ev
+        else:
+            pm = re.search(r"lorem ipsum|just another wordpress site|under construction", ev, re.I)
+            q = {"lorem ipsum": "Lorem ipsum", "just another wordpress site": "Just another WordPress site"}.get(pm.group(0).lower(), "under construction") if pm else ""
+        subj, line = "Your website still has placeholder text", "I was on %s and noticed it still shows template placeholder text%s." % (d, ' ("%s")' % q if q else "")
     elif "localfile" in kinds:
         subj, line = "An image on %s isn't loading for visitors" % d, "I was on %s and one of the images loads from a file on your own computer, so visitors see a blank spot where it should be." % d
     elif "mobile" in kinds:
