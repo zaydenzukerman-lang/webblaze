@@ -217,6 +217,18 @@ def preview_added(pv):
     return {d: out.get(d, now_) for d in pv}
 
 
+NORTH_TOWNS = {"fort pierce fl"}   # 12-12 Hermes wb-7: north of 27N but not in seo/city_centers.json yet
+
+
+def seo_region(L):
+    """'South Florida' unless the lead's town is north of 27N (Kissimmee, Orlando, Tampa Bay, Jacksonville, Treasure Coast)
+    -> 'Florida'. 12-12 Hermes wb-7: a Kissimmee firm was told 'I help South Florida businesses'. Unknown town = South Florida."""
+    city = (L.get("city") or "").lower().strip()
+    if city in NORTH_TOWNS: return "Florida"
+    p = jload(os.path.join(HERE, "seo", "city_centers.json"), {}).get(city)
+    return "Florida" if p and p[0] >= 27.0 else "South Florida"
+
+
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
     q, pos = L["query"], L["pos"]; comps = [re.sub(r"\.{2,}$", ".", c["name"].strip()) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
@@ -226,11 +238,11 @@ def draft_seo(L, step, first, hi, biz, real=True):
         line = 'Your website looks great. But when I searched "%s" on Google Maps, %s came up #%d, below %s%s Most people never scroll past the top 3, so a lot of those customers end up calling them.' % (q, html.escape(biz), pos, html.escape(clist), "" if clist.endswith(".") else ".")   # 12-11 Hermes wb-6: 'Karp Law Firm, P.A..' (684 pool leads end in '.')
         body = f"""<p {P}>{hi}</p>
 <p {P}>{line}</p>
-<p {P}>I'm a teenager who helps South Florida businesses climb into those top spots on Google Maps and Google search. That means a fully optimized Business Profile, more reviews, and pages on your site that match what people actually search for.</p>
+<p {P}>I'm a teenager who helps {seo_region(L)} businesses climb into those top spots on Google Maps and Google search. That means a fully optimized Business Profile, more reviews, and pages on your site that match what people actually search for.</p>
 <p {P}>Want me to show you exactly why they're ranking above you and what I'd change? It's a quick call, and you'll walk away with the list either way.</p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = (f"{hi}\n\n" + re.sub(r"<[^>]+>", "", html.unescape(line)) + "\n\nI'm a teenager who helps South Florida businesses climb into those top spots on Google Maps and Google search. That means a fully optimized Business Profile, more reviews, and pages on your site that match what people actually search for.\n\n"
+        text = (f"{hi}\n\n" + re.sub(r"<[^>]+>", "", html.unescape(line)) + "\n\nI'm a teenager who helps " + seo_region(L) + " businesses climb into those top spots on Google Maps and Google search. That means a fully optimized Business Profile, more reviews, and pages on your site that match what people actually search for.\n\n"
                 "Want me to show you exactly why they're ranking above you and what I'd change? It's a quick call, and you'll walk away with the list either way.\n\nBook a call: " + CAL + "\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again.")
         return subject, body, text
     if step == 1:
