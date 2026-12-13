@@ -12,6 +12,7 @@ Personal-email sequencer: owner-named, problem-proven emails from zayden@webblaz
 Rules baked in: DAILY_CAP sends/day, 20s between sends, every email has an opt-out line, nothing is claimed that LeadFinder didn't verify.
 """
 import argparse, email, html, imaplib, json, os, re, smtplib, subprocess, sys, time
+import comp_name_clean   # 12-13 Cornifer: tidy keyword-stuffed Maps competitor names for the step-0 line
 import socket; socket.setdefaulttimeout(90)  # 2026-11-02: an IMAP read hung 3 days after the Mac slept mid-connection; never block forever
 from datetime import datetime, timedelta
 from email.header import decode_header, make_header
@@ -239,7 +240,7 @@ def seo_region(L):
 
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
-    q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", c["name"].strip()), flags=re.I) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
+    q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", comp_name_clean.clean(c["name"], q)), flags=re.I) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
     clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
     if step == 0:
         subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
