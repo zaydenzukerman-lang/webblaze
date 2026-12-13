@@ -231,7 +231,7 @@ def seo_region(L):
 
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
-    q, pos = L["query"], L["pos"]; comps = [re.sub(r"\.{2,}$", ".", c["name"].strip()) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
+    q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", c["name"].strip()), flags=re.I) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
     clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
     if step == 0:
         subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
