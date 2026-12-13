@@ -40,7 +40,9 @@ def main(argv):
         slugs = list(s.jload(s.PREVIEWS, {}).values())
     else: slugs = [os.path.basename(os.path.abspath(a)) for a in argv]
     if not slugs: print(__doc__); return 2
-    root = a11ycheck.ROOT; srv = serve(); port = srv.server_address[1]; fails = 0
+    pub = os.path.expanduser("~/webblaze/public")
+    if any(os.path.abspath(a).startswith(pub + os.sep) for a in argv): a11ycheck.ROOT = pub   # builders test in public/ before deploy
+    root = a11ycheck.ROOT; srv = serve(); port = srv.server_address[1]; fails = 0   # serve() reads a11ycheck.ROOT
     with sync_playwright() as p:
         b = p.chromium.launch()
         for slug in slugs:
