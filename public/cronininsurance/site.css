@@ -229,3 +229,9 @@ footer .fsocial{display:flex;gap:10px;margin-top:14px}
 
 .note-box{background:var(--off);border-left:4px solid var(--gold);padding:16px 20px;border-radius:0 10px 10px 0;font-size:.9rem;color:var(--mut);margin:20px 0}
 .note-box b{color:var(--navy)}
+
+/* uppercase labels: DM Sans caps are ~8% narrower than Arial caps, so they get their own size-matched backup (no wrap jump on slow phones) */
+.hero-eyebrow,.label,.statstrip .l,.team-card .role,table.req th,footer h5{font-family:'DM Sans',"DM Sans Fallback Caps","DM Sans Fallback A",Arial,sans-serif}
+@media(max-width:480px){.hero .cta-row{flex-direction:column;align-items:center}}  /* stack hero buttons on all phones: at 430px they only fit side by side with 8px spare, so the font swap flipped the wrap */
+.hero h1{text-wrap:balance}  /* even line breaks: also keeps the font swap from re-wrapping the headline (claims jumped 0.094) */
+@media(max-width:868px){.hero-in{padding-left:24px;padding-right:24px}}  /* .hero-in padding:72px 0 wiped the .wrap side margin: hero text touched the screen edges on phones */
