@@ -3,8 +3,8 @@
   --red:#d42a2f; --red-d:#b01f24; --blue:#1d54a3; --navy:#0d2547; --navy-2:#13335f;
   --ink:#16213a; --muted:#56627a; --line:#dfe5ee; --bg:#ffffff; --soft:#f3f6fa; --sky:#e8f0fb;
   --radius:14px; --shadow:0 10px 30px rgba(13,37,71,.10);
-  --head:"Barlow Condensed",Impact,"Arial Narrow",sans-serif;
-  --body:"Barlow",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --head:"Barlow Condensed", "Barlow Condensed Fallback", "Barlow Condensed Fallback A",Impact,"Arial Narrow",sans-serif;
+  --body:"Barlow", "Barlow Fallback", "Barlow Fallback A",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}

@@ -21,7 +21,14 @@ once to confirm, and on SKIP only adds an HTML comment (font-fallback-skip) so p
 
 Usage: python3 ~/webblaze/scripts/fontfallback.py --auto <site dir> [more]   (RECOMMENDED; e.g. public/<slug>)
        python3 ~/webblaze/scripts/fontfallback.py <site dir> [more]          (apply without measuring)
+       python3 ~/webblaze/scripts/fontfallback.py --redo --auto <site dir>    (strip an earlier run first, then re-tune)
        --dry = report only. Idempotent (re-running changes nothing). Edits .html and .css in place.
+
+TUNED FACES (12-13 wb-6, what fixed cronininsurance 0.317 -> 0.018): Capsize sizes ONE regular lowercase face, but bold
+text falls back to Arial BOLD (different width ratio) and UPPERCASE labels are ~10% off (DM Sans caps 92% of Arial vs
+103% lowercase), so those lines still re-wrap. --auto now measures the real font vs Arial/Times on the site's own text per
+weight, emits one face per weight (Arial Bold for 600+) plus '<Font> Fallback Caps' wired to every text-transform:uppercase
+rule (same stack, only checked when phone + desktop agree), and keeps whichever of tuned/plain measures best.
 """
 import json, os, re, sys, glob
 from urllib.parse import unquote_plus
@@ -90,42 +97,191 @@ def patch_style_attrs(html, fams):   # style="font-family:'X',serif" (quotes ins
 
 
 def main(argv):
-    dry = "--dry" in argv; dirs = [a for a in argv if a not in ("--dry", "--auto") and not a.startswith("--only=")]
+    dry = "--dry" in argv; dirs = [a for a in argv if a not in ("--dry", "--auto", "--redo") and not a.startswith("--only=")]
     only = [x.split("=", 1)[1].split(",") for x in argv if x.startswith("--only=")]
     only = only[0] if only else None
+    if "--redo" in argv and not dry:
+        for d in dirs: print(f"  stripped old backup fonts from {strip(os.path.abspath(os.path.expanduser(d)))} file(s)")
     if "--auto" in argv and not dry: return auto(dirs)
     if not dirs: print(__doc__); return 2
-    tot = 0; missing = set()
-    for d in dirs:
-        d = os.path.abspath(os.path.expanduser(d))
-        files = glob.glob(os.path.join(d, "**", "*.html"), recursive=True)
-        sitefams = []
-        for f in files:
-            for fam in families(open(f, encoding="utf-8", errors="ignore").read()):
-                if fam not in sitefams: sitefams.append(fam)
-        good = [f for f in sitefams if M.get(key(f))]
-        missing |= set(sitefams) - set(good)
-        left_out = [f for f in good if only is not None and f not in only]
-        good = [f for f in good if f not in left_out]
-        changed = 0
-        for f in files + glob.glob(os.path.join(d, "**", "*.css"), recursive=True):
-            src = open(f, encoding="utf-8", errors="ignore").read(); new = src
-            if f.endswith(".css"):
-                new = patch_css(src, good)
-            else:
-                new = re.sub(r"(<style[^>]*>)(.*?)(</style>)", lambda m: m.group(1) + patch_css(m.group(2), good) + m.group(3) if MARK not in m.group(1) else m.group(0), new, flags=re.S)
-                new = patch_style_attrs(new, good)
-                pagefams = [x for x in families(src) if x in good]
-                if pagefams and MARK not in new:
-                    block = f'<style {MARK}>' + "".join(sum((faces(x) for x in pagefams), [])) + "</style>\n"
-                    mm = re.search(r"<link[^>]*fonts\.googleapis\.com/css", new)
-                    new = new[:mm.start()] + block + new[mm.start():] if mm else new.replace("</head>", block + "</head>", 1)
-            if new != src:
-                changed += 1
-                if not dry: open(f, "w", encoding="utf-8").write(new)
-        tot += changed
-        print(f"{os.path.relpath(d, os.path.expanduser('~/webblaze'))}: fonts {good or '-'}{' (no metrics: ' + str(sorted(set(sitefams) - set(good) - set(left_out))) + ')' if set(sitefams) - set(good) - set(left_out) else ''}{' (left out: ' + str(left_out) + ')' if left_out else ''} -> {changed} file(s) {'would change' if dry else 'changed'}")
+    for d in dirs: apply(d, only, None, dry)
     return 0
+
+
+def apply(d, only=None, tuned=None, dry=False):
+    """Insert the backup faces + stack entries. tuned = tune() output (per-weight + caps faces), else Capsize only."""
+    d = os.path.abspath(os.path.expanduser(d))
+    files = glob.glob(os.path.join(d, "**", "*.html"), recursive=True)
+    sitefams = []
+    for f in files:
+        for fam in families(open(f, encoding="utf-8", errors="ignore").read()):
+            if fam not in sitefams: sitefams.append(fam)
+    good = [f for f in sitefams if M.get(key(f))]
+    left_out = [f for f in good if only is not None and f not in only]
+    good = [f for f in good if f not in left_out]
+    changed = 0
+    for f in files + glob.glob(os.path.join(d, "**", "*.css"), recursive=True):
+        src = open(f, encoding="utf-8", errors="ignore").read(); new = src
+        if f.endswith(".css"):
+            new = patch_css(src, good)
+        else:
+            new = re.sub(r"(<style[^>]*>)(.*?)(</style>)", lambda m: m.group(1) + patch_css(m.group(2), good) + m.group(3) if MARK not in m.group(1) else m.group(0), new, flags=re.S)
+            new = patch_style_attrs(new, good)
+            pagefams = [x for x in families(src) if x in good]
+            if pagefams and MARK not in new:
+                block = f'<style {MARK}>' + "".join(sum(((faces_tuned(x, tuned[x]) if tuned and x in tuned else faces(x)) for x in pagefams), [])) + "</style>\n"
+                mm = re.search(r"<link[^>]*fonts\.googleapis\.com/css", new)
+                new = new[:mm.start()] + block + new[mm.start():] if mm else new.replace("</head>", block + "</head>", 1)
+            if pagefams and MARK in new: new = new.replace(SKIPMARK + "\n", "")
+        if new != src:
+            changed += 1
+            if not dry: open(f, "w", encoding="utf-8").write(new)
+    print(f"{os.path.relpath(d, os.path.expanduser('~/webblaze'))}: fonts {good or '-'}{' (no metrics: ' + str(sorted(set(sitefams) - set(good) - set(left_out))) + ')' if set(sitefams) - set(good) - set(left_out) else ''}{' (left out: ' + str(left_out) + ')' if left_out else ''}{' [tuned]' if tuned else ''} -> {changed} file(s) {'would change' if dry else 'changed'}")
+    return changed
+
+
+def strip(d):
+    """Undo a previous run (block, caps rules, stack entries, skip note) so --redo can re-tune a site."""
+    n = 0
+    for f in glob.glob(os.path.join(d, "**", "*.html"), recursive=True) + glob.glob(os.path.join(d, "**", "*.css"), recursive=True):
+        src = open(f, encoding="utf-8", errors="ignore").read()
+        new = re.sub(r"<style data-font-fallback(?:-caps)?>.*?</style>\n?", "", src, flags=re.S).replace(SKIPMARK + "\n", "")
+        new = re.sub(r",\s*([\"'])[^\"',;{}]+ Fallback(?: A| Caps)?\1", "", new)
+        if new != src: open(f, "w", encoding="utf-8").write(new); n += 1
+    return n
+
+
+SAMPLE = ("When the storm hit, our team was there within the hour. We repair, replace and inspect homes and businesses "
+          "across the county, with honest quotes, licensed crews and a 5-year warranty on every job. Call (555) 123-4567 today.")
+BOLD = {"Arial": 'local("Arial Bold"),local("Arial-BoldMT")', "Times New Roman": 'local("Times New Roman Bold"),local("TimesNewRomanPS-BoldMT")'}
+
+
+def faces_tuned(fam, t):
+    """t = {"w": {weight: ratio}, "caps": {weight: ratio}}: ratio = width(real font) / width(Arial or Times at that weight)
+    on the site's own text. One face per weight (Arial Bold for 600+, like the browser's own pick), a '<Font> Fallback Caps'
+    family for text-transform:uppercase text (caps are a different width ratio than lowercase: DM Sans 92% vs 103%),
+    and the Android (Roboto/Noto) face stays on Capsize numbers (no Roboto on this Mac to measure against)."""
+    m = M[key(fam)]; local = "Times New Roman" if m["category"] == "serif" else "Arial"
+    def face(name, w, sa):
+        pct = lambda v: f"{abs(v / (m['unitsPerEm'] * sa)) * 100:.2f}%"
+        src = BOLD[local] if w >= 600 else f'local("{local}")'
+        return (f'@font-face{{font-family:"{name}";src:{src};font-weight:{w};size-adjust:{sa*100:.2f}%;ascent-override:{pct(m["ascent"])};'
+                f'descent-override:{pct(m["descent"])};line-gap-override:{pct(m["lineGap"])};unicode-range:{LATIN}}}')
+    out = [face(f"{fam} Fallback", w, r) for w, r in sorted(t["w"].items())]
+    out += [face(f"{fam} Fallback Caps", w, r) for w, r in sorted(t.get("caps", {}).items())]
+    return out + [x for x in faces(fam) if "Fallback A" in x]
+
+
+TEXT_JS = """(fams) => { const norm = s => s.split(',')[0].trim().replace(/^["']|["']$/g, ''); const g = {};
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n;
+  while ((n = tw.nextNode())) { const t = n.nodeValue.replace(/\\s+/g, ' ').trim(); const el = n.parentElement;
+    if (!t || !el || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'OPTION'].includes(el.tagName)) continue;
+    const cs = getComputedStyle(el); const f = norm(cs.fontFamily); if (!fams.includes(f) || cs.fontStyle !== 'normal') continue;
+    const caps = cs.textTransform === 'uppercase'; const k = f + '|' + (Math.round(parseInt(cs.fontWeight) / 100) * 100) + '|' + (caps ? 1 : 0);
+    if ((g[k] || '').length < 6000) g[k] = (g[k] || '') + ' ' + (caps ? t.toUpperCase() : t); }
+  return g; }"""
+REG_JS = """(fams) => fams.every(f => [...document.fonts].some(x => x.family.replace(/["']/g, '') === f))"""
+RATIO_JS = """async ([fam, loc, w, text]) => { const got = await document.fonts.load(`${w} 100px "${fam}"`, text);
+  if (!got.length) return null;
+  const c = document.createElement('canvas').getContext('2d'); const m = f => { c.font = `${w} 100px ${f}`; return c.measureText(text).width; };
+  return m(`"${fam}"`) / m(`"${loc}"`); }"""
+CAPS_JS = """(fams) => { const norm = s => s.split(',')[0].trim().replace(/^["']|["']$/g, ''); const out = [];
+  const walk = (rules, media) => { for (const r of rules) {
+    if (r.media && r.cssRules) { if (matchMedia(r.media.mediaText).matches) walk(r.cssRules, r.media.mediaText); continue; }
+    if (!r.selectorText || !r.style || r.style.textTransform !== 'uppercase') continue;
+    let els; try { els = [...document.querySelectorAll(r.selectorText)]; } catch (e) { continue; }
+    if (!els.length) continue; const st = new Set(els.map(e => getComputedStyle(e).fontFamily)); if (st.size !== 1) continue;
+    const stack = [...st][0]; const f = norm(stack);
+    if (!fams.includes(f) || !stack.includes(f + ' Fallback"') || els.some(e => getComputedStyle(e).textTransform !== 'uppercase')) continue;
+    out.push([media, r.selectorText, stack]); } };
+  for (const s of document.styleSheets) { try { walk(s.cssRules, ''); } catch (e) {} }
+  return out; }"""
+STACK_JS = """(sel) => { let els; try { els = [...document.querySelectorAll(sel)]; } catch (e) { return null; }
+  return [...new Set(els.map(e => getComputedStyle(e).fontFamily))]; }"""
+
+
+def _serve(root):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import a11ycheck
+    old = a11ycheck.ROOT; a11ycheck.ROOT = root; srv = a11ycheck.serve(); a11ycheck.ROOT = old
+    return srv
+
+
+def tune(d, n_pages=8):
+    """Measure real-font vs Arial/Times width per weight (and for UPPERCASE text) on the site's own words, home + up to
+    n_pages inner pages, fonts fully loaded. Returns {fam: {"w": {wt: ratio}, "caps": {wt: ratio}}}."""
+    from playwright.sync_api import sync_playwright
+    d = d.rstrip("/"); slug = os.path.basename(d); fams = site_fams(d)
+    inner = sorted(os.path.dirname(os.path.relpath(f, d)) for f in glob.glob(os.path.join(d, "*", "index.html")))
+    pages = [""] + inner[:n_pages]; srv = _serve(os.path.dirname(d)); texts = {}
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch(); pg = b.new_page(viewport={"width": 390, "height": 844})
+            for pp in pages:
+                try:
+                    pg.goto(f"http://127.0.0.1:{srv.server_address[1]}/{slug}/{pp + '/' if pp else ''}", wait_until="load", timeout=60000)
+                    # the Google CSS can register its @font-face rules AFTER 'load' (async preload->stylesheet swap); until
+                    # then fonts.status is already 'loaded' and canvas silently measures Times (bug seen 12-13: ratios 1.000/0.91)
+                    pg.wait_for_function(REG_JS, arg=fams, timeout=20000); pg.evaluate("document.fonts.ready.then(() => 1)")
+                except Exception: continue
+                for k, t in pg.evaluate(TEXT_JS, fams).items():
+                    if len(texts.get(k, "")) < 6000: texts[k] = texts.get(k, "") + " " + t
+            out = {}
+            for fam in fams:
+                loc = "Times New Roman" if M[key(fam)]["category"] == "serif" else "Arial"
+                todo = {}
+                for k, text in texts.items():
+                    f, w, c = k.split("|")
+                    if f == fam and len(text.strip()) >= 12: todo[(int(w), c == "1")] = text.strip()
+                for w in (400, 700): todo.setdefault((w, False), SAMPLE)   # unstyled headings / body always covered
+                t = {"w": {}, "caps": {}}
+                for (w, caps), text in todo.items():
+                    r = pg.evaluate(RATIO_JS, [fam, loc, w, text])
+                    if r: t["caps" if caps else "w"][w] = round(r, 4)
+                if not t["caps"]: del t["caps"]
+                if 400 in t["w"] and 700 in t["w"]: out[fam] = t   # font never loaded/measured -> that font keeps the plain Capsize faces
+            b.close()
+    finally:
+        srv.shutdown()
+    return out
+
+
+def wire_caps(d, tuned, pages=None):
+    """Per page: for each CSS rule with text-transform:uppercase whose elements (all of them, phone AND desktop width) render
+    in a tuned font with our backup in the stack, add `<selector>{font-family:<same stack, Fallback -> Fallback Caps>}` in a
+    <style data-font-fallback-caps> right before </head>. Same stack = no visual change once the real font is loaded."""
+    from playwright.sync_api import sync_playwright
+    d = d.rstrip("/"); slug = os.path.basename(d); capfams = [f for f, t in (tuned or {}).items() if t.get("caps")]
+    if not capfams: return 0
+    files = [os.path.join(d, p, "index.html") if p else os.path.join(d, "index.html") for p in pages] if pages is not None else \
+        glob.glob(os.path.join(d, "**", "index.html"), recursive=True)
+    srv = _serve(os.path.dirname(d)); n = 0
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch(); ph = b.new_page(viewport={"width": 390, "height": 844}); dk = b.new_page(viewport={"width": 1440, "height": 900})
+            for f in files:
+                if not os.path.exists(f): continue
+                rel = os.path.relpath(os.path.dirname(f), d)
+                url = f"http://127.0.0.1:{srv.server_address[1]}/{slug}/" + ("" if rel == "." else rel + "/")
+                try:
+                    ph.goto(url, wait_until="load", timeout=60000); dk.goto(url, wait_until="load", timeout=60000)
+                except Exception: continue
+                rules = []
+                for media, sel, stack in ph.evaluate(CAPS_JS, capfams):
+                    dks = dk.evaluate(STACK_JS, sel)
+                    if dks is not None and dks and set(dks) != {stack}: continue   # desktop renders it in another font: leave it
+                    fam = next(x for x in capfams if stack.split(",")[0].strip().strip('"\'') == x)
+                    css = f'{sel}{{font-family:{stack.replace(chr(34) + fam + " Fallback" + chr(34), chr(34) + fam + " Fallback Caps" + chr(34))}}}'
+                    rules.append(f"@media {media}{{{css}}}" if media else css)
+                src = open(f, encoding="utf-8").read()
+                new = re.sub(r"<style data-font-fallback-caps>.*?</style>\n?", "", src, flags=re.S)
+                if rules and "</head>" in new:
+                    new = new.replace("</head>", "<style data-font-fallback-caps>" + "".join(dict.fromkeys(rules)) + "</style>\n</head>", 1)
+                if new != src: open(f, "w", encoding="utf-8").write(new); n += 1
+            b.close()
+    finally:
+        srv.shutdown()
+    return n
 
 
 def mark_skip(d):   # so perfcheck stops asking for a fix that was measured and did not help
@@ -185,47 +341,58 @@ def measure(root, slug, pages):
 def auto(dirs):
     """Per site: measure the jump with no backups, then with backups for each combination of the site's
     Google fonts (a narrow/all-caps heading font like Oswald or Barlow Condensed often wraps WORSE with
-    a scaled Arial, while the body font next to it is helped). Keep the best combination that cuts the
-    sum by > 0.005 with no page worse by >= 0.02; otherwise leave the site unchanged."""
+    a scaled Arial, while the body font next to it is helped). Since 12-13 wb-6 every combination uses TUNED
+    faces (per weight + caps, measured on the site's own text, see tune()); the old Capsize-only version
+    of the all-fonts combo is tried too. Keep the best candidate that cuts the sum by > 0.005 with no page
+    worse by >= 0.02 and repeats on a fresh run; otherwise leave the site unchanged (skip note only)."""
     import shutil, tempfile, itertools, contextlib, io
+    def build(root, c, tuned, pages):
+        with contextlib.redirect_stdout(io.StringIO()):
+            apply(os.path.join(root, slug), c, {f: t for f, t in tuned.items() if f in c} if tuned else None)
+            if tuned: wire_caps(os.path.join(root, slug), {f: t for f, t in tuned.items() if f in c}, pages)
     for d in dirs:
         d = os.path.abspath(os.path.expanduser(d)).rstrip("/"); slug = os.path.basename(d)
+        if MARK in "".join(open(f, encoding="utf-8", errors="ignore").read() for f in glob.glob(os.path.join(d, "**", "*.html"), recursive=True)):
+            print(f"  SKIP {slug}: already has backup fonts (use --redo to re-tune)"); continue
         fams = site_fams(d); pages = site_pages(d)
         if not fams: mark_skip(d); print(f"  SKIP {slug}: no Google fonts with metrics"); continue
-        combos = [list(c) for n in range(len(fams), 0, -1) for c in itertools.combinations(fams, n)][:7]
+        tuned = tune(d)
+        print(f"    {slug} tuned: " + "; ".join(f"{f} " + " ".join(f"{w}:{r:.3f}" for w, r in sorted(t['w'].items())) + (" caps " + " ".join(f"{w}:{r:.3f}" for w, r in sorted(t['caps'].items())) if t.get('caps') else "") for f, t in tuned.items()))
+        cands = [(list(c), tuned) for n in range(len(fams), 0, -1) for c in itertools.combinations(fams, n)][:7] + [(list(fams), None)]
         tmp = tempfile.mkdtemp(prefix="fontfb-"); res = []
         try:
             shutil.copytree(d, os.path.join(tmp, "base", slug))
             before = measure(os.path.join(tmp, "base"), slug, pages)
-            for k, c in enumerate(combos):
+            for k, (c, tn) in enumerate(cands):
                 root = os.path.join(tmp, f"v{k}"); shutil.copytree(d, os.path.join(root, slug))
-                with contextlib.redirect_stdout(io.StringIO()): main([os.path.join(root, slug), "--only=" + ",".join(c)])
-                res.append((c, measure(root, slug, pages)))
+                build(root, c, tn, pages); res.append((c, tn, measure(root, slug, pages)))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         def score(after):
             pairs = [(p, x, y) for p, x, y in zip(pages, before, after) if x is not None and y is not None]
             return pairs, sum(x for _, x, _ in pairs), sum(y for _, _, y in pairs), max([y - x for _, x, y in pairs] or [0])
         ok = []
-        for c, after in res:
+        for k, (c, tn, after) in enumerate(res):
             pairs, sb, sa, worst = score(after)
-            print(f"    {slug} {'+'.join(c)}: {sb:.3f} -> {sa:.3f} (worst page {worst:+.3f})")
-            if pairs and sa < sb - 0.005 and worst < 0.02: ok.append((sa, -len(c), c, pairs, sb))
+            print(f"    {slug} {'+'.join(c)}{'' if tn else ' (plain)'}: {sb:.3f} -> {sa:.3f} (worst page {worst:+.3f})")
+            if pairs and sa < sb - 0.005 and worst < 0.02: ok.append((sa, -len(c), k, c, tn, pairs, sb))
         if ok:   # confirm the winner on a fresh pair of runs (a single slow-4G run can be off by ~0.01)
-            sa, _, c, pairs, sb = min(ok)
+            sa, _, _, c, tn, pairs, sb = min(ok, key=lambda x: x[:3])
             tmp = tempfile.mkdtemp(prefix="fontfb-")
             try:
                 shutil.copytree(d, os.path.join(tmp, "base", slug)); shutil.copytree(d, os.path.join(tmp, "win", slug))
-                with contextlib.redirect_stdout(io.StringIO()): main([os.path.join(tmp, "win", slug), "--only=" + ",".join(c)])
+                build(os.path.join(tmp, "win"), c, tn, pages)
                 before = measure(os.path.join(tmp, "base"), slug, pages); after2 = measure(os.path.join(tmp, "win"), slug, pages)
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
             pairs2, sb2, sa2, worst2 = score(after2)
-            print(f"    {slug} confirm {'+'.join(c)}: {sb2:.3f} -> {sa2:.3f} (worst page {worst2:+.3f})")
+            print(f"    {slug} confirm {'+'.join(c)}{'' if tn else ' (plain)'}: {sb2:.3f} -> {sa2:.3f} (worst page {worst2:+.3f})")
             if not (pairs2 and sa2 < sb2 - 0.005 and worst2 < 0.02): ok = []
         if ok:
-            main([d] + ([] if len(c) == len(fams) else ["--only=" + ",".join(c)]))
-            print(f"  KEEP {slug} [{'+'.join(c)}]: jump {sb:.3f} -> {sa:.3f} (" + ", ".join(f"{p or 'home'} {x:.3f}->{y:.3f}" for p, x, y in pairs) + ")")
+            sub = {f: t for f, t in tn.items() if f in c} if tn else None
+            apply(d, c, sub)
+            if sub: print(f"    caps rules on {wire_caps(d, sub)} page(s)")
+            print(f"  KEEP {slug} [{'+'.join(c)}{'' if tn else ', plain'}]: jump {sb:.3f} -> {sa:.3f} (" + ", ".join(f"{p or 'home'} {x:.3f}->{y:.3f}" for p, x, y in pairs) + ")")
         else:
             mark_skip(d); print(f"  SKIP {slug}: no combination helps (or the win did not repeat); only a skip note added to <head>")
     return 0
