@@ -5,6 +5,9 @@ Usage: python3 ~/webblaze/scripts/perfcheck.py ~/webblaze/docs/<slug> [more...] 
        python3 ~/webblaze/scripts/perfcheck.py --unsent   (every preview in previews.json not emailed yet)
        python3 ~/webblaze/scripts/perfcheck.py --all      (every slug in previews.json)
 Options: --pages = every page (default: homepage only)   -v = list the 5 biggest files per page
+         --scroll = ALSO scroll to the bottom and report below-the-fold images shipped too big
+                    (galleries/grids: lazy images never load in the no-scroll pass, so it can't see them).
+                    Prints 'scroll waste N KB' per page + per site (est. bytes saved by right-sized files). WARN-only.
 
 FAIL  first-load weight > 3 MB | LCP image has loading=lazy (delays the biggest paint) | LCP image > 500 KB | CLS > 0.1
 WARN  first-load weight > 1.5 MB | any single image > 300 KB | LCP image > 250 KB | image > 30 KB shipped at > 2.5x the pixels it is shown at
@@ -26,14 +29,20 @@ READ = """() => { const e = window.__lcp, el = e && e.element; let info = null;
             fp: img ? (img.getAttribute('fetchpriority') || '') : '', cls: (typeof el.className === 'string' ? el.className : '').slice(0, 40)}; }
   const big = [...document.images].filter(i => i.complete && i.naturalWidth && i.getBoundingClientRect().width > 0).map(i => {
       const r = i.getBoundingClientRect(); const shown = r.width * r.height * devicePixelRatio * devicePixelRatio;
-      return {src: i.currentSrc, ratio: (i.naturalWidth * i.naturalHeight) / Math.max(shown, 1), nw: i.naturalWidth, rw: Math.round(r.width)}; })
+      // with srcset, naturalWidth is density-corrected CSS px (900w file in a 195px slot reads as 195): use the file's real width
+      let fw = i.naturalWidth;
+      const ss = i.getAttribute('srcset');
+      if (ss) for (const c of ss.split(',')) { const [u, d] = c.trim().split(/\\s+/);
+        if (u && new URL(u, location.href).href === i.currentSrc) { if (/w$/.test(d)) fw = parseInt(d); else if (/x$/.test(d)) fw = i.naturalWidth * parseFloat(d); } }
+      const fh = i.naturalHeight * fw / Math.max(i.naturalWidth, 1);
+      return {src: i.currentSrc, ratio: (fw * fh) / Math.max(shown, 1), nw: Math.round(fw), rw: Math.round(r.width)}; })
     .filter(x => x.ratio > 2.5);
   return {lcp: info, cls: window.__cls, oversized: big}; }"""
 
 
 def main(argv):
-    verbose = "-v" in argv; allpages = "--pages" in argv
-    argv = [a for a in argv if a not in ("-v", "--pages")]
+    verbose = "-v" in argv; allpages = "--pages" in argv; scroll = "--scroll" in argv
+    argv = [a for a in argv if a not in ("-v", "--pages", "--scroll")]
     if "--unsent" in argv: slugs = unsent_slugs()
     elif "--all" in argv:
         sys.path.insert(0, os.path.expanduser("~/webblaze/prospecting")); import sequence as s
@@ -49,7 +58,7 @@ def main(argv):
             pages = [os.path.join(root, slug, "index.html")]
             if allpages:
                 pages = sorted(f for f in glob.glob(os.path.join(root, slug, "**", "*.html"), recursive=True) if "email-preview" not in f)
-            worst = 0; sf = sw = 0
+            worst = 0; sf = sw = 0; sitewaste = 0
             for fp in pages:
                 rel = os.path.relpath(fp, root).replace("index.html", "")
                 ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
@@ -61,9 +70,19 @@ def main(argv):
                     try: pg.wait_for_load_state("networkidle", timeout=8000)
                     except Exception: pass
                     pg.wait_for_timeout(600); res = pg.evaluate(READ)
+                    first = len(sizes); sres = None
+                    if scroll:
+                        for _ in range(80):
+                            if pg.evaluate("() => { window.scrollBy(0, 700); return innerHeight + scrollY >= document.documentElement.scrollHeight - 2; }"): break
+                            pg.wait_for_timeout(120)
+                        # networkidle already fired at load, so wait for the lazy images themselves
+                        try: pg.wait_for_function("() => [...document.images].every(i => i.complete)", timeout=15000)
+                        except Exception: pass
+                        pg.wait_for_timeout(400); sres = pg.evaluate(READ)
                 except Exception as e:
                     print(f"  ERR {rel}: {str(e).splitlines()[0]}"); fails += 1; ctx.close(); continue
                 ctx.close()
+                allsizes = sizes; sizes = sizes[:first]
                 total = sum(s[0] for s in sizes); bytype = {}
                 for sz, t, u in sizes: bytype[t] = bytype.get(t, 0) + sz
                 byurl = {u: sz for sz, t, u in sizes}
@@ -82,6 +101,16 @@ def main(argv):
                 # small files (logos, press marks) don't matter even if oversized: only flag real byte waste
                 for o in [o for o in res["oversized"] if byurl.get(o["src"], 0) > 30 * KB][:3]:
                     W.append(f"oversized {o['src'].rsplit('/',1)[-1]} ({o['nw']}px wide shown at {o['rw']}px, {o['ratio']:.0f}x pixels)")
+                waste = 0; wl = []
+                if sres:
+                    allurl = {u: sz for sz, t, u in allsizes}
+                    for o in sres["oversized"]:
+                        bsz = allurl.get(o["src"], 0)
+                        if bsz > 30 * KB and o["src"] not in [x[0] for x in wl]:
+                            wl.append((o["src"], bsz, o)); waste += int(bsz * (1 - 1 / o["ratio"]))
+                    if waste > 100 * KB:
+                        W.append(f"scroll waste {waste//KB} KB in {len(wl)} oversized image(s), e.g. " + ", ".join(f"{u.rsplit('/',1)[-1]} {o['nw']}px@{o['rw']}px" for u, b2, o in sorted(wl, key=lambda x: -x[1])[:3]))
+                sitewaste += waste
                 lcpdesc = (f"LCP {lcp['tag']} {lcp['url'].rsplit('/',1)[-1] or '.'+lcp['cls']}" + (f" fp={lcp['fp']}" if lcp['fp'] else "")) if lcp else "LCP none"
                 if F or W or verbose or not allpages:
                     print(f"  {'FAIL' if F else 'WARN' if W else 'ok  '} {rel or slug}: {total/KB:,.0f} KB "
@@ -93,7 +122,7 @@ def main(argv):
                     for sz, t, u in sorted(sizes, reverse=True)[:5]: print(f"      {sz//KB:>5} KB {t:10} {u[:110]}")
                 worst = max(worst, total); sf += bool(F); sw += bool(W)
             fails += sf
-            print(f"{'FAIL' if sf else 'WARN' if sw else 'OK  '} {slug}: {len(pages)} page(s), heaviest {worst/KB:,.0f} KB, {sf} fail / {sw} warn")
+            print(f"{'FAIL' if sf else 'WARN' if sw else 'OK  '} {slug}: {len(pages)} page(s), heaviest {worst/KB:,.0f} KB, {sf} fail / {sw} warn" + (f", scroll waste {sitewaste//KB} KB" if scroll else ""))
         b.close()
     srv.shutdown()
     return 1 if fails else 0
