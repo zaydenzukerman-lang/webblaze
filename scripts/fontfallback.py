@@ -177,13 +177,14 @@ TEXT_JS = """(fams) => { const norm = s => s.split(',')[0].trim().replace(/^["']
   while ((n = tw.nextNode())) { const t = n.nodeValue.replace(/\\s+/g, ' ').trim(); const el = n.parentElement;
     if (!t || !el || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'OPTION'].includes(el.tagName)) continue;
     const cs = getComputedStyle(el); const f = norm(cs.fontFamily); if (!fams.includes(f) || cs.fontStyle !== 'normal') continue;
-    const caps = cs.textTransform === 'uppercase'; const k = f + '|' + (Math.round(parseInt(cs.fontWeight) / 100) * 100) + '|' + (caps ? 1 : 0);
+    const caps = cs.textTransform === 'uppercase'; const k = f + '|' + (Math.round(parseInt(cs.fontWeight) / 100) * 100) + '|' + (caps ? 1 : 0)
+      + '|' + Math.round(parseFloat(cs.fontSize));
     if ((g[k] || '').length < 6000) g[k] = (g[k] || '') + ' ' + (caps ? t.toUpperCase() : t); }
   return g; }"""
 REG_JS = """(fams) => fams.every(f => [...document.fonts].some(x => x.family.replace(/["']/g, '') === f))"""
-RATIO_JS = """async ([fam, loc, w, text]) => { const got = await document.fonts.load(`${w} 100px "${fam}"`, text);
+RATIO_JS = """async ([fam, loc, w, text, px]) => { const got = await document.fonts.load(`${w} ${px}px "${fam}"`, text);
   if (!got.length) return null;
-  const c = document.createElement('canvas').getContext('2d'); const m = f => { c.font = `${w} 100px ${f}`; return c.measureText(text).width; };
+  const c = document.createElement('canvas').getContext('2d'); const m = f => { c.font = `${w} ${px}px ${f}`; return c.measureText(text).width; };
   return m(`"${fam}"`) / m(`"${loc}"`); }"""
 CAPS_JS = """(fams) => { const norm = s => s.split(',')[0].trim().replace(/^["']|["']$/g, ''); const out = [];
   const walk = (rules, media) => { for (const r of rules) {
@@ -229,15 +230,21 @@ def tune(d, n_pages=8):
             out = {}
             for fam in fams:
                 loc = "Times New Roman" if M[key(fam)]["category"] == "serif" else "Arial"
+                # measured at each size the site really uses, then length-weighted: fonts with an optical-size axis
+                # (Source Serif 4, Fraunces, Newsreader when the URL asks for opsz) get narrower as they grow, so one
+                # measure at 100px made schwartzpa's heading backup ~10% too narrow at 20-32px (wb 12-14)
                 todo = {}
                 for k, text in texts.items():
-                    f, w, c = k.split("|")
-                    if f == fam and len(text.strip()) >= 12: todo[(int(w), c == "1")] = text.strip()
-                for w in (400, 700): todo.setdefault((w, False), SAMPLE)   # unstyled headings / body always covered
+                    f, w, c, px = k.split("|")
+                    if f == fam and len(text.strip()) >= 12: todo.setdefault((int(w), c == "1"), []).append((int(px), text.strip()))
+                for w in (400, 700): todo.setdefault((w, False), [(16, SAMPLE)])   # unstyled headings / body always covered
                 t = {"w": {}, "caps": {}}
-                for (w, caps), text in todo.items():
-                    r = pg.evaluate(RATIO_JS, [fam, loc, w, text])
-                    if r: t["caps" if caps else "w"][w] = round(r, 4)
+                for (w, caps), parts in todo.items():
+                    num = den = 0
+                    for px, text in parts:
+                        r = pg.evaluate(RATIO_JS, [fam, loc, w, text, max(px, 8)])
+                        if r: num += r * len(text); den += len(text)
+                    if den: t["caps" if caps else "w"][w] = round(num / den, 4)
                 if not t["caps"]: del t["caps"]
                 if 400 in t["w"] and 700 in t["w"]: out[fam] = t   # font never loaded/measured -> that font keeps the plain Capsize faces
             b.close()
