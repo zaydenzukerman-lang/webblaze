@@ -67,6 +67,7 @@ def law_hold(L):
     if re.search(SITE_SKIP_NICHE, ((L.get("domain") or "") + " | " + (L.get("title") or "")).lower()): return "domain/title says law"
     return ""
 STEP_DAYS = {1: 3, 2: 7}  # follow-ups: days after step 0
+FU_MIN_GAP = 2  # 12-14 Hermes: min days between any two emails to the same lead
 P = 'style="margin:0 0 14px"'
 from email_v2 import SIG  # headshot signature
 # head 12-08 (6917): grovelaundry's 12-07 follow-up was blocked 550 5.7.1 "SPAM-like characteristics" (carrierzone filter);
@@ -1312,7 +1313,10 @@ def send(dry):
         elif x["status"] == "sent":
             if x.get("no_followup"): continue   # 12-07: wrong-niche step 0 (Hermes) -> stays 'sent' so replies are still caught, but no follow-ups
             n = len(x["steps"]); t0 = datetime.fromisoformat(x["steps"][0]["sent_at"])
-            if n in STEP_DAYS and datetime.now() >= t0 + timedelta(days=STEP_DAYS[n]): due.append((x, n))
+            # 12-14 Hermes: due by DATE, not clock time (step 0s go out ~09:36 but the due check runs ~09:32, so every follow-up slipped a send day),
+            # and never less than FU_MIN_GAP days after the LAST email (a cap-delayed step 1 was followed by step 2 the very next day 31 times).
+            if n in STEP_DAYS and datetime.now().date() >= max((t0 + timedelta(days=STEP_DAYS[n])).date(),
+                    (datetime.fromisoformat(x["steps"][-1]["sent_at"]) + timedelta(days=FU_MIN_GAP)).date()): due.append((x, n))
     # Follow-ups: first in line under TOTAL_CAP on full days (head 1210-031323-3746), counted inside DAILY_CAP on half days; the other caps limit NEW emails.
     # Order: hot-lead follow-ups, other follow-ups, then new emails with a preview, then new without.
     due.sort(key=lambda t: (t[1] == 0, t[0].get("score", 0) < 99, not preview_url(t[0])))
