@@ -21,7 +21,7 @@ once to confirm, and on SKIP only adds an HTML comment (font-fallback-skip) so p
 
 Usage: python3 ~/webblaze/scripts/fontfallback.py --auto <site dir> [more]   (RECOMMENDED; e.g. public/<slug>)
        python3 ~/webblaze/scripts/fontfallback.py <site dir> [more]          (apply without measuring)
-       python3 ~/webblaze/scripts/fontfallback.py --redo --auto <site dir>    (strip an earlier run first, then re-tune)
+       python3 ~/webblaze/scripts/fontfallback.py --redo --auto <site dir>    (re-tune on a copy, keep it only if it beats the CURRENT fix head to head)
        --dry = report only. Idempotent (re-running changes nothing). Edits .html and .css in place.
 
 TUNED FACES (12-13 wb-6, what fixed cronininsurance 0.317 -> 0.018): Capsize sizes ONE regular lowercase face, but bold
@@ -100,6 +100,9 @@ def main(argv):
     dry = "--dry" in argv; dirs = [a for a in argv if a not in ("--dry", "--auto", "--redo") and not a.startswith("--only=")]
     only = [x.split("=", 1)[1].split(",") for x in argv if x.startswith("--only=")]
     only = only[0] if only else None
+    if "--redo" in argv and "--auto" in argv and not dry:
+        for d in dirs: redo(d)
+        return 0
     if "--redo" in argv and not dry:
         for d in dirs: print(f"  stripped old backup fonts from {strip(os.path.abspath(os.path.expanduser(d)))} file(s)")
     if "--auto" in argv and not dry: return auto(dirs)
@@ -403,6 +406,81 @@ def auto(dirs):
         else:
             mark_skip(d); print(f"  SKIP {slug}: no combination helps (or the win did not repeat); only a skip note added to <head>")
     return 0
+
+
+RECTS_JS = """() => [...document.querySelectorAll('body *')].filter(e => e.tagName !== 'SELECT' && !e.closest('select'))
+  .map(e => { const r = e.getBoundingClientRect(); return [Math.round(r.x*2)/2, Math.round(r.y*2)/2, Math.round(r.width*2)/2, Math.round(r.height*2)/2]; })"""
+
+
+def _diff_files(a, b):
+    """Relative paths whose bytes differ between two copies of a site (None if the file lists differ)."""
+    import filecmp
+    fa = sorted(os.path.relpath(f, a) for f in glob.glob(os.path.join(a, "**", "*"), recursive=True) if os.path.isfile(f))
+    fb = sorted(os.path.relpath(f, b) for f in glob.glob(os.path.join(b, "**", "*"), recursive=True) if os.path.isfile(f))
+    if fa != fb: return None
+    return [f for f in fa if not filecmp.cmp(os.path.join(a, f), os.path.join(b, f), shallow=False)]
+
+
+def moved_boxes(root_a, root_b, slug, pages):
+    """Elements whose box differs by > 0.5px between two copies once fonts are loaded (390 + 1440 wide, every page).
+    The backup font must be invisible on the finished page, so anything but 0 means the new version changes the look."""
+    from playwright.sync_api import sync_playwright
+    sa, sb = _serve(root_a), _serve(root_b); moved = 0
+    try:
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            def rects(s, pg_, vw):
+                ctx = b.new_context(viewport={"width": vw, "height": 900}, reduced_motion="reduce"); pg = ctx.new_page()
+                pg.goto(f"http://127.0.0.1:{s.server_address[1]}/{slug}/{pg_ + '/' if pg_ else ''}", wait_until="load", timeout=60000)
+                pg.wait_for_function("document.fonts.status === 'loaded'", timeout=30000); pg.wait_for_timeout(800)
+                r = pg.evaluate(RECTS_JS); ctx.close(); return r
+            for pg_ in pages:
+                for vw in (390, 1440):
+                    x, y = rects(sa, pg_, vw), rects(sb, pg_, vw)
+                    moved += 999 if len(x) != len(y) else sum(1 for u, v in zip(x, y) if any(abs(i - j) > 0.5 for i, j in zip(u, v)))
+            b.close()
+    finally:
+        sa.shutdown(); sb.shutdown()
+    return moved
+
+
+def redo(d):
+    """--redo --auto. Re-tune on a COPY (strip the old fix, run auto()), then measure the result HEAD TO HEAD against what
+    the site has now: 2 slow-4G runs each, home + 3 pages. auto() alone only compares against NO backup fonts, so it could
+    swap a working fix for a worse one (surveillancellc 12-14: auto said KEEP, but vs its current fix 0.015 -> 0.054).
+    The new version is written into <d> only if its total beats the current one by > 0.003, no page gets worse by >= 0.01,
+    no run failed, and 0 elements move on the finished page. Prints one RESULT line: SAME / NEW / KEEP-CURRENT."""
+    import shutil, tempfile, contextlib, io
+    d = os.path.abspath(os.path.expanduser(d)).rstrip("/"); slug = os.path.basename(d)
+    tmp = tempfile.mkdtemp(prefix="fontfb-redo-"); cur, new = os.path.join(tmp, "cur"), os.path.join(tmp, "new")
+    try:
+        shutil.copytree(d, os.path.join(cur, slug)); shutil.copytree(d, os.path.join(new, slug))
+        if not strip(os.path.join(new, slug)):   # never had a fix or a skip note: plain --auto already compares vs no backups
+            shutil.rmtree(tmp, ignore_errors=True); return auto([d])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): auto([os.path.join(new, slug)])
+        log = buf.getvalue(); print(log, end="")
+        verdict = ([l.strip().split(":")[0] for l in log.splitlines() if l.strip().startswith(("KEEP", "SKIP"))] or ["?"])[-1]
+        diff = _diff_files(os.path.join(cur, slug), os.path.join(new, slug))
+        if diff == []: print(f"RESULT {slug} SAME ({verdict})"); return 0
+        if diff is None: print(f"RESULT {slug} KEEP-CURRENT (file list changed, not touching it)"); return 1
+        pages = site_pages(d); rc, rn = [], []
+        for _ in range(2): rc.append(measure(cur, slug, pages)); rn.append(measure(new, slug, pages))
+        tot = lambda runs: sum(x for r in runs for x in r if x is not None)
+        sc, sn = tot(rc) / 2, tot(rn) / 2
+        per = lambda runs, i: sum(r[i] or 0 for r in runs) / 2
+        worst = max(per(rn, i) - per(rc, i) for i in range(len(pages)))
+        nones = sum(x is None for r in rc + rn for x in r)
+        ok = sn < sc - 0.0015 and worst < 0.01 and not nones   # 0.0015 per run-average = one.py's 0.003 on the 2-run sum
+        moved = moved_boxes(cur, new, slug, pages) if ok else 0
+        win = ok and moved == 0
+        print(f"RESULT {slug} {'NEW' if win else 'KEEP-CURRENT'} current {sc:.3f} new {sn:.3f} worst page {worst:+.3f} moved {moved} failed-runs {nones} ({verdict})")
+        if win:
+            for f in diff: shutil.copy2(os.path.join(new, slug, f), os.path.join(d, f))
+            print(f"  wrote {len(diff)} file(s) into {d.replace(os.path.expanduser('~/webblaze') + '/', '')} (mirror to docs/ or public/ yourself)")
+        return 0
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":
