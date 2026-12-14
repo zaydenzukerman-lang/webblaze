@@ -1316,7 +1316,7 @@ def send(dry):
     # Order: hot-lead follow-ups, other follow-ups, then new emails with a preview, then new without.
     due.sort(key=lambda t: (t[1] == 0, t[0].get("score", 0) < 99, not preview_url(t[0])))
     # reserve SEO_SHARE of today's new-email slots for SEO-track leads
-    new0 = [d for d in due if d[1] == 0]; seo0 = []; tries = 0; rechecked = False
+    new0 = [d for d in due if d[1] == 0]; seo0 = []; tries = 0; rechecked = False; pulled = []
     # head 4369: SEO new-email room left today, same caps as below. 0 = skip the live Maps re-pulls (they can't lead to a send today).
     n0 = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0); nfu = sum(1 for d in due if d[1])
     # KEEP IN STEP with the cap block below (half: daily_cap-new_today / daily_cap-sent_today; full: NEW_CAP / TOTAL_CAP; SEO: seo_share-seo_today). If those caps change and room0 doesn't, flagged leads silently never get re-checked.
@@ -1330,6 +1330,7 @@ def send(dry):
             if tries >= RECHECK_MAX or room0 <= 0: continue
             tries += 1; rechecked = True
             if not recheck_rank(d[0], dry): continue
+            pulled.append(d[0])
         seo0.append(d)
     new0 = [d for d in new0 if d in seo0 or d[0].get("kind") != "seo" or not d[0].get("rank_recheck")]   # unchecked flagged leads never send
     if rechecked and not dry: jsave(DB, db)
@@ -1350,7 +1351,10 @@ def send(dry):
         room_total = max(0, TOTAL_CAP - sent_today - len(fu))
         due = fu + [d for d in due if d[1] == 0][:min(room_total, max(0, NEW_CAP - new_today))]
     due, ch = claim_recheck(due, dry)                            # head 1210-120352-b022: step-0 site claims re-audited live
-    if ch and not dry: jsave(DB, db)
+    going = {x["domain"] for x, n in due if n == 0}             # Cornifer 12-13: re-pulled today but cut by the caps -> flag again,
+    cut = [x for x in pulled if x["domain"] not in going]        # so the day it really sends gets its own fresh pull (no day-old rank)
+    for x in cut: x["rank_recheck"] = True; log("RANK RECHECK %s: re-pulled but no room today -> flagged again for the send day" % x["domain"])
+    if (ch or cut) and not dry: jsave(DB, db)
     room = len(due)
     log("due: %d (step0 %d, followups %d); sent today %d; cap room %d" % (len(due), sum(1 for _, n in due if n == 0), sum(1 for _, n in due if n), sent_today, room))
     for L, n in due:   # head 12-07: greeting name that doesn't match the address -> sent as "Hi," and logged for review
