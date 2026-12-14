@@ -891,6 +891,7 @@ def queue(limit):
                    to=to, fallback=fb, email_basis=o.get("email_basis", ""), niche=L.get("niche", ""), city=L.get("city", ""),
                    query=L["query"], pos=L["pos"], competitors=L.get("competitors", []), place_id=L.get("place_id", ""), problems=[], score=L.get("score", 0), status="approved", steps=[], created=now(), notes="", slug="")
         if L.get("rank_recheck"): rec["rank_recheck"] = L["rank_recheck"]   # 12-07: stale staged rank -> live re-pull in send() before drafting
+        else: rec["rank_recheck"] = "pool rank from %s; re-pull before any number goes out" % (L.get("searched") or "unknown date")   # Cornifer 12-14: EVERY pool rank is stale by send day (9,844 unflagged, searched 11-05+)
         db.append(rec); added.append(rec); have.add(L["domain"]); seo_room -= 1; used_to |= {to.strip().lower(), (fb or "").strip().lower()} - {""}
     jsave(DB, db); log("queued %d (auto-approved)" % len(added)); build_approve(db)
 
