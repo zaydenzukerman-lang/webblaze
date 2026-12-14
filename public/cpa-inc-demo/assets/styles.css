@@ -193,7 +193,7 @@ footer p{margin:0 0 7px;font-size:.84rem;line-height:1.6}
 footer .fnav{display:grid;gap:8px}
 footer a,footer a:visited{color:#cbb3a0}
 footer a:hover{color:var(--cream)}
-.foot-b{border-top:1px solid rgba(205,163,98,.2);padding:16px 0;text-align:center;font-size:.72rem;color:#927b6c}
+.foot-b{border-top:1px solid rgba(205,163,98,.2);padding:16px 20px;text-align:center;font-size:.72rem;color:#927b6c}
 .foot-b b{color:var(--gold)}
 
 /* mobile call bar */

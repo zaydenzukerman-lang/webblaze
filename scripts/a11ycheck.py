@@ -5,7 +5,8 @@
 Usage: python3 ~/webblaze/scripts/a11ycheck.py ~/webblaze/docs/<slug> [more...]   (exit 1 = a violation; public/<slug> works too)
        python3 ~/webblaze/scripts/a11ycheck.py --unsent      (every preview in previews.json not emailed yet)
 Options: -v = list every failing element (default: first 3 per rule per page)
-         --mobile = 390x844 phone width (sticky call bars, mobile-only layouts) + opens the menu on each homepage and checks it too
+         --mobile = 390x844 phone width (sticky call bars, mobile-only layouts) + opens the menu on each homepage and checks it too,
+                    + 'edge-text': visible text closer than 8px to the left/right screen edge (or running off it) on every page
 Automated checks find only part of the problems: never call a site 'ADA compliant' because this passes.
 """
 import os, sys, json, glob, threading, functools, http.server, socketserver
@@ -47,6 +48,39 @@ FIND_TOGGLE = """() => {
 }"""
 
 
+# Phone width: text whose glyphs sit < 8px from the left/right screen edge (or run off it). Caught by eye only before
+# (cronininsurance hero had 0 side margin on every phone). Measures the TEXT itself (Range rects), so full-width bars
+# with centered text pass. Skips: hidden/aria-hidden/sr-only text, text fully off-screen (closed off-canvas menus),
+# and text inside sideways scrollers (carousels, wide tables: the swipe is the intent).
+EDGE = """(m) => {
+  const W = innerWidth, out = [], seen = new Set();
+  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const desc = e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
+    (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  for (let t; (t = tw.nextNode());) {
+    const txt = t.data.trim(); if (txt.length < 2 || !/[A-Za-z0-9]/.test(txt)) continue;
+    const el = t.parentElement; if (!el || seen.has(el)) continue;
+    if (el.closest('[aria-hidden=true],script,style,noscript,template,svg')) continue;
+    if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+    const er = el.getBoundingClientRect(); if (er.width <= 2 || er.height <= 2) continue;
+    const r = document.createRange(); r.selectNodeContents(t);
+    let L = Infinity, R = -Infinity;
+    for (const q of r.getClientRects()) if (q.width > 0 && q.height > 0) { L = Math.min(L, q.left); R = Math.max(R, q.right); }
+    if (L === Infinity || R <= 0 || L >= W) continue;               // nothing drawn, or fully off-screen
+    if (L >= m && R <= W - m) continue;
+    let a = el.parentElement, scroller = false;
+    for (; a && a !== document.body; a = a.parentElement) {
+      const ox = getComputedStyle(a).overflowX; if ((ox === 'auto' || ox === 'scroll') && a.scrollWidth > a.clientWidth + 1) { scroller = true; break; }
+    }
+    if (scroller) continue;
+    seen.add(el);
+    const left = L < m, px = Math.round(left ? L : W - R);
+    out.push({side: left ? 'left' : 'right', px, sel: desc(el), html: el.outerHTML.slice(0, 120), text: txt.slice(0, 40)});
+  }
+  return out;
+}"""
+
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -80,12 +114,20 @@ def main(argv):
                     pg.evaluate("window.scrollTo(0, 0)")
                     pg.add_script_tag(content=axe)
                     res = pg.evaluate("r => axe.run(document, {runOnly:{type:'rule', values:r}, resultTypes:['violations']})", RULES)
+                    if mobile:   # measure with the real web fonts (the backup font is often narrower)
+                        pg.evaluate("Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 5000))]).then(() => 1)")
+                        edge = pg.evaluate(EDGE, 8)
+                        if edge:
+                            res["violations"].append({"id": "edge-text", "nodes": [
+                                {"html": e["html"], "target": [e["sel"]], "edge": e} for e in edge]})
                     if mobile and rel.rstrip("/") == slug:   # homepage: open the menu and check it as well
                         tog = pg.evaluate(FIND_TOGGLE)
                         if not tog: print(f"  NOTE {slug}: no mobile menu toggle found (check by hand)")
                         else:
-                            pg.click("[data-a11y-toggle]", timeout=3000); pg.wait_for_timeout(500)
-                            r2 = pg.evaluate("r => axe.run(document, {runOnly:{type:'rule', values:r}, resultTypes:['violations']})", RULES)
+                            try: pg.click("[data-a11y-toggle]", timeout=3000); pg.wait_for_timeout(500); r2 = pg.evaluate(
+                                "r => axe.run(document, {runOnly:{type:'rule', values:r}, resultTypes:['violations']})", RULES)
+                            except Exception as e:   # keep this page's other results; just flag the menu for a by-hand look
+                                print(f"  NOTE {slug}: could not open the menu ({tog}): {str(e).splitlines()[0][:80]}"); r2 = {"violations": []}
                             seen = {(v["id"], nd["html"]) for v in res["violations"] for nd in v["nodes"]}
                             for v in r2["violations"]:
                                 new = [nd for nd in v["nodes"] if (v["id"], nd["html"]) not in seen]
@@ -99,8 +141,10 @@ def main(argv):
                     for nd in v["nodes"]:
                         d = (nd.get("any") or nd.get("all") or nd.get("none") or [{}])[0].get("data") or {}
                         # group repeats (same rule + same colors, or same element html) across pages
+                        e = nd.get("edge")
                         key = (v["id"], f"{d.get('fgColor')} on {d.get('bgColor')} = {d.get('contrastRatio')}:1 (need {d.get('expectedContrastRatio')})"
-                               if v["id"] == "color-contrast" else nd["html"][:120])
+                               if v["id"] == "color-contrast" else
+                               f"text under 8px from the {e['side']} screen edge: {e['sel']} '{e['text'][:28]}'" if e else nd["html"][:120])
                         g = groups.setdefault(key, {"pages": set(), "ex": nd["html"][:120], "sel": " ".join(nd["target"])[:80]})
                         g["pages"].add(rel + (" [menu open]" if v.get("menu") else ""))
                         if verbose:

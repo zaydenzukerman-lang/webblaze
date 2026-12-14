@@ -247,3 +247,5 @@ footer a{color:var(--on-sea-soft);line-height:1.95;}footer a:hover{color:#fff;}
 /* a11y 2026-12-12: keep the original bright accent on dark photos/bands */
 .hero h1 span{color:#ff6a3b}
 .cta .btn-ghost{background:rgba(0,0,0,.14)!important}
+.ribbon-foot{padding:12px 20px;text-align:center;font-size:.85rem}  /* preview bar: keep text off the phone screen edges */
+.hero>.scrolldown{position:relative;right:20px}  /* nudge off the screen edge without moving the hero column */
