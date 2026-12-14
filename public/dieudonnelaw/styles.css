@@ -6,7 +6,7 @@
   --gold:#c9a227; --gold-d:#826816; --gold-l:#f6eed7;
   --radius:14px; --shadow:0 10px 30px rgba(14,42,71,.1);
   --serif:"Source Serif 4", "Source Serif 4 Fallback", "Source Serif 4 Fallback A", Georgia, "Times New Roman", serif;
-  --sans:Inter, "Inter Fallback", "Inter Fallback A", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --sans:Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}

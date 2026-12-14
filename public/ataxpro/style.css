@@ -1,10 +1,10 @@
 *{box-sizing:border-box}img{max-width:100%;height:auto}html{scroll-behavior:smooth}
 body{margin:0;font:17px/1.6 Inter, "Inter Fallback", "Inter Fallback A",system-ui,sans-serif;color:#1c2733;background:#fff;padding-bottom:64px}
-h1,h2,h3{font-family:Fraunces,Georgia,serif;color:#00386b;line-height:1.2;margin:0 0 .6em}h2{font-size:clamp(1.5rem,3vw,2.1rem)}
+h1,h2,h3{font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",Georgia,serif;color:#00386b;line-height:1.2;margin:0 0 .6em}h2{font-size:clamp(1.5rem,3vw,2.1rem)}
 a{color:#00549F}.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
 .pv{background:#111;color:#fff;font-size:13px;text-align:center;padding:7px 10px}
 .hd{background:#fff;border-bottom:3px solid #00549F;position:sticky;top:0;z-index:20}.hdin{display:flex;align-items:center;gap:14px;padding-top:8px;padding-bottom:8px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#00386b;flex:1;min-width:0}.brand img{width:64px;height:auto}.brand b{display:block;font-family:Fraunces,serif;font-size:1.05rem;line-height:1.2}.brand small{display:none;color:#555;font-size:.72rem}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:#00386b;flex:1;min-width:0}.brand img{width:64px;height:auto}.brand b{display:block;font-family:Fraunces, "Fraunces Fallback", "Fraunces Fallback A",serif;font-size:1.05rem;line-height:1.2}.brand small{display:none;color:#555;font-size:.72rem}
 .nav{display:none;order:5;width:100%;flex-direction:column}.nav.open{display:flex}.nav a{white-space:nowrap;padding:10px 0;text-decoration:none;font-weight:600;color:#1c2733;border-top:1px solid #e5e9ee}.nav a.on{color:#00549F}
 .burger{background:#00549F;color:#fff;border:0;border-radius:8px;font-size:22px;width:44px;height:44px}.callbtn{white-space:nowrap;display:none;background:#FFCC00;color:#1a1a1a;font-weight:700;text-decoration:none;padding:10px 16px;border-radius:8px}
 .btn{display:inline-block;background:#FFCC00;color:#1a1a1a;font-weight:700;text-decoration:none;padding:13px 22px;border-radius:8px;border:0;font:700 16px Inter, "Inter Fallback", "Inter Fallback A",sans-serif;cursor:pointer}.btn.ghost{background:transparent;color:#fff;border:2px solid #fff}.btn.ghost.dark{color:#00549F;border-color:#00549F}

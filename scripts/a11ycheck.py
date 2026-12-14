@@ -7,6 +7,7 @@ Usage: python3 ~/webblaze/scripts/a11ycheck.py ~/webblaze/docs/<slug> [more...] 
 Options: -v = list every failing element (default: first 3 per rule per page)
          --mobile = 390x844 phone width (sticky call bars, mobile-only layouts) + opens the menu on each homepage and checks it too,
                     + 'edge-text': visible text closer than 8px to the left/right screen edge (or running off it) on every page
+Big runs: one slug per process with a time cap (perl -e 'alarm 600; exec @ARGV' python3 ...) so one stuck page can't stall the rest.
 Automated checks find only part of the problems: never call a site 'ADA compliant' because this passes.
 """
 import os, sys, json, glob, threading, functools, http.server, socketserver
@@ -40,7 +41,7 @@ FIND_TOGGLE = """() => {
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.top < innerHeight; };
   const els = [...document.querySelectorAll('button, [role=button], label, a, div, span')].filter(vis);
   const hit = e => /menu|navigation/i.test(e.getAttribute('aria-label') || '') ||
-    /(^|[\\s_-])(burger|hamburger|menu-?btn|menu-?toggle|nav-?toggle|navbtn|menu|toggle|bg|mbtn|hamb)([\\s_-]|$)/i.test(e.className && e.className.baseVal === undefined ? e.className : '') ||
+    /(^|[\\s_-])(burger|hamburger|menu-?btn|menu-?toggle|nav-?toggle|navbtn|menu|toggle|mbtn|hamb)([\\s_-]|$)/i.test(e.className && e.className.baseVal === undefined ? e.className : '') ||
     (e.hasAttribute('aria-controls') && e.hasAttribute('aria-expanded'));
   const t = els.find(e => e.tagName === 'BUTTON' && hit(e)) || els.find(hit);
   if (!t) return null; t.setAttribute('data-a11y-toggle', '1');
@@ -91,6 +92,7 @@ def serve():
 
 
 def main(argv):
+    sys.stdout.reconfigure(line_buffering=True)   # long fleet runs redirected to a file still show progress per site
     verbose = "-v" in argv; mobile = "--mobile" in argv; argv = [a for a in argv if a not in ("-v", "--mobile")]
     global ROOT
     pub = os.path.expanduser("~/webblaze/public")
