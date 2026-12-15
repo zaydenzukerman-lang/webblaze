@@ -115,7 +115,12 @@ def main(argv):
         for d in dirs: print(f"  stripped old backup fonts from {strip(os.path.abspath(os.path.expanduser(d)))} file(s)")
     if "--auto" in argv and not dry: return auto(dirs)
     if not dirs: print(__doc__); return 2
-    for d in dirs: apply(d, only, None, dry)
+    for d in dirs:
+        # plain mode ignores what --auto measured: a skip-marked site was tested and backup fonts made it worse (12-15)
+        if "--redo" not in argv and any(SKIPMARK in open(f, encoding="utf-8", errors="ignore").read()
+                                        for f in glob.glob(os.path.join(os.path.expanduser(d), "**", "*.html"), recursive=True)):
+            print(f"  {d}: skip-marked (--auto measured it, backup fonts did not cut the jump); nothing done. Re-test with --redo --auto"); continue
+        apply(d, only, None, dry)
     return 0
 
 
