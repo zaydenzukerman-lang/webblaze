@@ -177,3 +177,5 @@ th{background:var(--cream);color:var(--brd)}
  .mapbox.big{aspect-ratio:4/3}
  .cta-btns .btn{flex:1}
 }
+/* wb-4 12-15: phones = one sideways-scrolling row of jump links, so the row count can't flip when the web font swaps in (financial-guide CLS 0.147) */
+@media (max-width:700px){.pills.toc{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}.pills.toc a{flex:none;white-space:nowrap}}
