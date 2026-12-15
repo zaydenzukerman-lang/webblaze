@@ -205,3 +205,5 @@ p{margin:0 0 1em}
 body{padding-bottom:54px}
 @media(min-width:900px){.callbar{display:none}body{padding-bottom:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+/* wb-6 12-15: hero buttons always stack at <=412px (the real font already stacks them there); 408-412px phones painted them side by side in the backup font, then jumped when the font arrived (wrapflip.py, biscayne-park 0.11) */
+@media (max-width:412px){.hero-btns{flex-direction:column;align-items:flex-start}}

@@ -188,3 +188,5 @@ h3{font-size:21px;font-weight:700}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media (min-width:901px){.gallery.g4{grid-template-columns:repeat(4,1fr)}.gallery.g2{grid-template-columns:repeat(2,1fr);max-width:820px}}
 @media (min-width:901px){.gallery.g10{grid-template-columns:repeat(5,1fr)}}
+/* wb-6 12-15: 6px badge gap on phones up to 380px (wider breaks 392px). At 8px, 360-363px phones showed 4 badge rows in the backup font, then 3 when Outfit loaded (page jumped 46px). Now the flip window sits at widths no phone uses (wrapflip.py) */
+@media (max-width:380px){.badges{gap:6px}}

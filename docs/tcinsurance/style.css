@@ -1,6 +1,6 @@
 :root{--navy:#232a5c;--blue:#0c71c3;--red:#d8332a;--ink:#26304a;--mut:#5b6580;--bg:#f3f6fa;--line:#dbe2ec}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
-body{margin:0;font-family:"Open Sans",system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--ink);line-height:1.65;font-size:16px;-webkit-text-size-adjust:100%;padding-bottom:0}
+body{margin:0;font-family:"Open Sans", "Open Sans Fallback", "Open Sans Fallback A",system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:var(--ink);line-height:1.65;font-size:16px;-webkit-text-size-adjust:100%;padding-bottom:0}
 img{max-width:100%;height:auto;display:block}
 a{color:var(--blue)}
 .wrap{max-width:1140px;margin:0 auto;padding:0 20px}
@@ -23,7 +23,7 @@ nav a:hover{color:var(--red)}
 .dd{display:none;position:absolute;top:100%;left:-14px;background:#fff;border:1px solid var(--line);min-width:220px;padding:8px 0;box-shadow:0 4px 10px rgba(0,0,0,.08)}
 .dd a{display:block;padding:8px 16px;text-transform:none;font-size:14px;letter-spacing:0}
 .has-dd:hover .dd,.has-dd:focus-within .dd{display:block}
-.menu-btn{display:none;background:var(--navy);color:#fff;border:0;padding:10px 16px;font:700 14px "Open Sans",sans-serif;border-radius:3px}
+.menu-btn{display:none;background:var(--navy);color:#fff;border:0;padding:10px 16px;font:700 14px "Open Sans", "Open Sans Fallback", "Open Sans Fallback A",sans-serif;border-radius:3px}
 .btn{display:inline-block;background:var(--blue);color:#fff!important;padding:12px 26px;border-radius:2px;text-decoration:none;font-weight:700;font-size:14px;text-transform:uppercase;letter-spacing:.04em;border:2px solid var(--blue);cursor:pointer;font-family:inherit}
 .btn:hover{background:#0a5c9f;border-color:#0a5c9f}
 .btn.small{padding:8px 18px;background:var(--red);border-color:var(--red);font-size:13px}
@@ -52,7 +52,7 @@ nav a:hover{color:var(--red)}
 .rule{border-left:3px solid #8cc63f;padding-left:28px}
 .picker{background:var(--bg);padding:56px 0;text-align:center}
 .chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:22px}
-.chip{background:#fff;border:2px solid var(--blue);color:var(--blue);padding:11px 20px;font:700 15px "Open Sans",sans-serif;border-radius:2px;cursor:pointer}
+.chip{background:#fff;border:2px solid var(--blue);color:var(--blue);padding:11px 20px;font:700 15px "Open Sans", "Open Sans Fallback", "Open Sans Fallback A",sans-serif;border-radius:2px;cursor:pointer}
 .chip:hover,.chip.on{background:var(--blue);color:#fff}
 .services{padding:70px 0}
 .cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:30px}
