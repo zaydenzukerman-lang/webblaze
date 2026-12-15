@@ -24,6 +24,8 @@ Usage: python3 ~/webblaze/scripts/fontfallback.py --auto <site dir> [more]   (RE
        python3 ~/webblaze/scripts/fontfallback.py --redo --auto <site dir>    (re-tune on a copy, keep it only if it beats the CURRENT fix head to head)
        python3 ~/webblaze/scripts/fontfallback.py --h1 <site dir>             (AFTER a fix: per-page headline backup, kept per page only if it measures better;
                                                                                   --redo strips it, so re-run --h1 after a --redo NEW)
+       python3 ~/webblaze/scripts/fontfallback.py --h1 --sel='.cta p' <site dir>   (same per-page backup for ANY selector, e.g. a body paragraph
+                                                                                  that re-wraps; own face 'Fallback S<hash>' + own <style data-font-fallback-sel>)
        --dry = report only. Idempotent (re-running changes nothing). Edits .html and .css in place.
 
 TUNED FACES (12-13 wb-6, what fixed cronininsurance 0.317 -> 0.018): Capsize sizes ONE regular lowercase face, but bold
@@ -99,11 +101,12 @@ def patch_style_attrs(html, fams):   # style="font-family:'X',serif" (quotes ins
 
 
 def main(argv):
-    dry = "--dry" in argv; dirs = [a for a in argv if a not in ("--dry", "--auto", "--redo", "--h1") and not a.startswith("--only=")]
+    dry = "--dry" in argv; dirs = [a for a in argv if a not in ("--dry", "--auto", "--redo", "--h1") and not a.startswith(("--only=", "--sel="))]
     only = [x.split("=", 1)[1].split(",") for x in argv if x.startswith("--only=")]
     only = only[0] if only else None
+    sel = [x.split("=", 1)[1] for x in argv if x.startswith("--sel=")]
     if "--h1" in argv and not dry:
-        for d in dirs: h1_auto(d)
+        for d in dirs: h1_auto(d, sel=sel[0] if sel else "h1")
         return 0
     if "--redo" in argv and "--auto" in argv and not dry:
         for d in dirs: redo(d)
@@ -153,8 +156,8 @@ def strip(d):
     n = 0
     for f in glob.glob(os.path.join(d, "**", "*.html"), recursive=True) + glob.glob(os.path.join(d, "**", "*.css"), recursive=True):
         src = open(f, encoding="utf-8", errors="ignore").read()
-        new = re.sub(r"<style data-font-fallback(?:-caps|-h1)?>.*?</style>\n?", "", src, flags=re.S).replace(SKIPMARK + "\n", "")
-        new = re.sub(r",\s*([\"'])[^\"',;{}]+ Fallback(?: A| Caps| H1)?\1", "", new)
+        new = re.sub(r"<style data-font-fallback(?:-caps|-h1|-sel=\"[0-9a-f]+\")?>.*?</style>\n?", "", src, flags=re.S).replace(SKIPMARK + "\n", "")
+        new = re.sub(r",\s*([\"'])[^\"',;{}]+ Fallback(?: A| Caps| H1| S[0-9a-f]{6})?\1", "", new)
         if new != src: open(f, "w", encoding="utf-8").write(new); n += 1
     return n
 
@@ -453,8 +456,9 @@ def moved_boxes(root_a, root_b, slug, pages):
     return moved
 
 
-H1_JS = """(fams) => { const norm = s => s.split(',')[0].trim().replace(/^["']|["']$/g, ''); const out = [];
-  for (const h of document.querySelectorAll('h1')) { if (h.offsetParent === null) continue;
+H1_JS = """([fams, sel]) => { const norm = s => s.split(',')[0].trim().replace(/^["']|["']$/g, ''); const out = [];
+  let hs_; try { hs_ = document.querySelectorAll(sel); } catch (e) { return null; }
+  for (const h of hs_) { if (h.offsetParent === null) continue;
     const stack = getComputedStyle(h).fontFamily; const f = norm(stack);
     if (!fams.includes(f) || !(stack.includes(f + ' Fallback"') || stack.includes(f + ' Fallback Caps"'))) continue;
     const runs = {}; const tw = document.createTreeWalker(h, NodeFilter.SHOW_TEXT); let n;
@@ -469,19 +473,84 @@ CUR_JS = """async ([fam, cur, w, text, px]) => { await document.fonts.load(`${w}
   const c = document.createElement('canvas').getContext('2d'); const m = f => { c.font = `${w} ${px}px ${f}`; return c.measureText(text).width; };
   return m(`"${fam}"`) / m(`"${cur}"`); }"""
 
+# --sel line matching: which line every word sits on, real font vs a test copy of the CURRENT backup faces scaled by `mult`
+LINES_JS = """async ([sel, stack, cur, mults]) => {
+  const els = [...document.querySelectorAll(sel)].filter(e => e.offsetParent !== null && getComputedStyle(e).fontFamily === stack);
+  if (!els.length) return null;
+  const rules = []; const walk = rs => { for (const r of rs) { if (r.cssRules && !(r instanceof CSSFontFaceRule)) walk(r.cssRules);
+    if (r instanceof CSSFontFaceRule && r.style.getPropertyValue('font-family').replace(/["']/g, '').trim() === cur) rules.push(r.style); } };
+  for (const sh of document.styleSheets) { try { walk(sh.cssRules); } catch (e) {} }
+  if (!rules.length) return null;
+  const P = v => parseFloat(v) / 100;
+  const base = rules.map(st => ({src: st.getPropertyValue('src'), w: st.getPropertyValue('font-weight') || 'normal',
+    sa: P(st.getPropertyValue('size-adjust') || '100%'), a: st.getPropertyValue('ascent-override'), d: st.getPropertyValue('descent-override'),
+    g: st.getPropertyValue('line-gap-override'), u: st.getPropertyValue('unicode-range')}));
+  const lines = el => { const tops = []; const out = [];
+    const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n;
+    while ((n = tw.nextNode())) { if (getComputedStyle(n.parentElement).fontFamily !== el.style.fontFamily && n.parentElement !== el && n.parentElement.style.fontFamily) continue;
+      const re = /\\S+/g; let m; while ((m = re.exec(n.nodeValue))) { const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        const q = r.getClientRects()[0]; if (q) out.push(q.top); } }
+    const uniq = []; for (const t of [...out].sort((a, b) => a - b)) if (!uniq.length || t - uniq[uniq.length - 1] > 3) uniq.push(t);
+    return out.map(t => uniq.findIndex(u => Math.abs(u - t) <= 3)); };
+  const real = els.map(lines); const scale = (v, m) => v ? (parseFloat(v) / m).toFixed(2) + '%' : undefined;
+  const res = [];
+  for (let i = 0; i < mults.length; i++) { const m = mults[i]; const fam = 'FBTEST' + i;
+    for (const b of base) { const d = {weight: b.w, sizeAdjust: (b.sa * m * 100).toFixed(2) + '%'};
+      if (b.a) d.ascentOverride = scale(b.a, m); if (b.d) d.descentOverride = scale(b.d, m); if (b.g) d.lineGapOverride = scale(b.g, m);
+      if (b.u) d.unicodeRange = b.u; const ff = new FontFace(fam, b.src, d); document.fonts.add(ff); try { await ff.load(); } catch (e) {} }
+    let same = 0, words = 0;
+    els.forEach((el, k) => { const old = el.style.getPropertyValue('font-family'), pr = el.style.getPropertyPriority('font-family');
+      el.style.setProperty('font-family', '"' + fam + '", sans-serif', 'important'); const t = lines(el);
+      el.style.setProperty('font-family', old, pr); if (!old) el.style.removeProperty('font-family');
+      words += real[k].length; same += real[k].filter((x, j) => x === t[j]).length + (t.length === real[k].length ? 0 : -1000); });
+    res.push([m, same, words]); }
+  return {res, base}; }"""
 
-def wire_h1(d, pages=None, tol=0.004):
+
+def sel_names(sel):
+    """(face-name suffix, <style> tag) for a selector. 'h1' keeps the original names so existing blocks stay recognised."""
+    if sel == "h1": return "H1", "<style data-font-fallback-h1>"
+    import hashlib; h = hashlib.sha1(sel.encode()).hexdigest()[:6]
+    return f"S{h}", f'<style data-font-fallback-sel="{h}">'
+
+
+MULTS = [round(1 + k / 400, 4) for k in range(-16, 17)]   # current backup x 0.96 .. 1.04 in 0.25% steps
+
+
+def _sel_block(fam, sfx, stack, cur, sel, ph):
+    """--sel sizing: the per-selector backup = the page's CURRENT backup faces (same src/weights) scaled by the multiplier
+    that puts the most words on the same line as the real font (ties -> closest to x1). Why not size on the text like h1:
+    savetaxescpa's '.cta.mini p' is 0.2% off overall but its first line is 1.2% off (a phone number) and one word flips
+    lines at 390px (0.6px over). None if x1 already matches every word or nothing beats it."""
+    out = ph.evaluate(LINES_JS, [sel, stack, cur, MULTS])
+    if not out: return None
+    res = {m: same for m, same, _ in out["res"]}; words = out["res"][0][2]
+    if res.get(1.0, -1) >= words: return None
+    best = max(res, key=lambda m: (res[m], -abs(m - 1)))
+    if res[best] <= res.get(1.0, -1): return None
+    faces_ = []
+    for b in out["base"]:
+        sc = lambda v: f"{float(v.rstrip('%')) / best:.2f}%" if v else ""
+        desc = "".join(f"{k}:{sc(v)};" for k, v in (("ascent-override", b["a"]), ("descent-override", b["d"]), ("line-gap-override", b["g"])) if v)
+        faces_.append(f'@font-face{{font-family:"{fam} Fallback {sfx}";src:{b["src"]};font-weight:{b["w"]};size-adjust:{b["sa"] * best * 100:.2f}%;'
+                      + desc + (f"unicode-range:{b['u']}" if b["u"] else "") + "}")
+    return faces_, f"x{best} ({res[1.0]}->{res[best]} of {words} words on the right line)", round(abs(best - 1), 4)
+
+
+def wire_h1(d, pages=None, tol=0.004, sel="h1"):
     """Per page: give the visible <h1> its own backup face '<Font> Fallback H1', sized on THAT headline's words (per weight,
     caps-aware, at its real px), in a <style data-font-fallback-h1> before </head>, plus `h1{font-family:<same stack, backup
     -> H1 backup>!important}`. Why: the site-wide backup is sized on all the site's text, so a short headline can still be
     3-5% off and wrap one line differently at exactly 390px (lionsinsurance/sflhandyman/flaaccountants 12-14), which moves
     the whole page. Only pages whose headline is off by > tol get a block, and only if the h1 stack is the same at 1440.
+    sel = any CSS selector (--sel=): same thing for e.g. a body paragraph that re-wraps (savetaxescpa '.cta.mini p' 12-15);
+    face '<Font> Fallback S<hash of sel>', tag <style data-font-fallback-sel="<hash>"> (one block per selector per page).
     Returns {page: n_faces} of pages changed."""
     from playwright.sync_api import sync_playwright
     d = d.rstrip("/"); slug = os.path.basename(d); fams = site_fams(d)
     # every depth (12-15 wb-0): deep pages (services/x, team/y) were never checked and 32 of 276 jumped >= 0.02
     pages = pages if pages is not None else sorted(os.path.dirname(os.path.relpath(f, d)) for f in glob.glob(os.path.join(d, "**", "index.html"), recursive=True))
-    srv = _serve(os.path.dirname(d)); done = {}
+    sfx, tag = sel_names(sel); srv = _serve(os.path.dirname(d)); done = {}
     try:
         with sync_playwright() as p:
             b = p.chromium.launch(); ph = b.new_page(viewport={"width": 390, "height": 844}); dk = b.new_page(viewport={"width": 1440, "height": 900})
@@ -494,36 +563,43 @@ def wire_h1(d, pages=None, tol=0.004):
                         pg.goto(url, wait_until="load", timeout=60000); pg.wait_for_function(REG_JS, arg=fams, timeout=20000)
                         pg.evaluate("document.fonts.ready.then(() => 1)")
                 except Exception: continue
-                hs = ph.evaluate(H1_JS, fams)
-                if not hs or set(s for s, _, _ in hs) != set(s for s, _, _ in dk.evaluate(H1_JS, fams)) or len(set(s for s, _, _ in hs)) != 1: continue
+                hs = ph.evaluate(H1_JS, [fams, sel])
+                if not hs or set(s for s, _, _ in hs) != set(s for s, _, _ in (dk.evaluate(H1_JS, [fams, sel]) or [])) or len(set(s for s, _, _ in hs)) != 1: continue
                 stack, fam = hs[0][0], hs[0][1]
                 cur = next(x for x in (f"{fam} Fallback Caps", f"{fam} Fallback") if f'"{x}"' in stack)
+                if sel != "h1":
+                    got = _sel_block(fam, sfx, stack, cur, sel, ph)
+                    if not got: continue
+                    faces_, why, off = got
+                else:
+                    faces_ = None
                 loc = "Times New Roman" if M[key(fam)]["category"] == "serif" else "Arial"
-                runs = {}
-                for _, _, r in hs:
+                runs = {} if faces_ is None else {"": ""}
+                for _, _, r in (hs if faces_ is None else []):
                     for k, t in r.items(): runs[k] = runs.get(k, "") + t
                 byw, off = {}, 0
-                for k, text in runs.items():
+                for k, text in (runs.items() if faces_ is None else []):
                     w, px = (int(x) for x in k.split("|")); text = text.strip()
                     if len(text) < 3: continue
                     sa = ph.evaluate(RATIO_JS, [fam, loc, w, text, px]); m = ph.evaluate(CUR_JS, [fam, cur, w, text, px])
                     if not sa or not m: continue
                     byw.setdefault(w, []).append((sa, len(text))); off = max(off, abs(m - 1))
-                if not byw or off <= tol: continue
-                faces_ = [_face(fam, f"{fam} Fallback H1", w, sum(a * n for a, n in v) / sum(n for _, n in v)) for w, v in sorted(byw.items())]
-                rule = "h1{font-family:" + stack.replace(f'"{cur}"', f'"{fam} Fallback H1"') + "!important}"
+                if faces_ is None and (not byw or off <= tol): continue
+                if faces_ is None: why = None; faces_ = [_face(fam, f"{fam} Fallback {sfx}", w, sum(a * n for a, n in v) / sum(n for _, n in v)) for w, v in sorted(byw.items())]
+                rule = sel + "{font-family:" + stack.replace(f'"{cur}"', f'"{fam} Fallback {sfx}"') + "!important}"
                 src = open(f, encoding="utf-8").read()
-                new = re.sub(r"<style data-font-fallback-h1>.*?</style>\n?", "", src, flags=re.S)
+                new = re.sub(re.escape(tag) + r".*?</style>\n?", "", src, flags=re.S)
                 if "</head>" not in new: continue
-                new = new.replace("</head>", "<style data-font-fallback-h1>" + "".join(faces_) + rule + "</style>\n</head>", 1)
-                if new != src: open(f, "w", encoding="utf-8").write(new); done[pp] = (len(faces_), round(off, 3))
+                note = "" if sel == "h1" else "/* fontfallback --sel=" + sel.replace("*/", "") + " */"
+                new = new.replace("</head>", tag + note + "".join(faces_) + rule + "</style>\n</head>", 1)
+                if new != src: open(f, "w", encoding="utf-8").write(new); done[pp] = (len(faces_), round(off, 3), why)
             b.close()
     finally:
         srv.shutdown()
     return done
 
 
-def h1_auto(d, runs=2):
+def h1_auto(d, runs=2, sel="h1"):
     """--h1. wire_h1() on a COPY, then per changed page measure current vs new on slow 4G (`runs` each, average) and write
     a page into <d> only if it drops by > 0.002, no run failed, and 0 elements move on the finished page (390 + 1440).
     Prints one line per page + RESULT."""
@@ -532,8 +608,8 @@ def h1_auto(d, runs=2):
     tmp = tempfile.mkdtemp(prefix="fontfb-h1-"); cur, new = os.path.join(tmp, "cur"), os.path.join(tmp, "new")
     try:
         shutil.copytree(d, os.path.join(cur, slug)); shutil.copytree(d, os.path.join(new, slug))
-        ch = wire_h1(os.path.join(new, slug))
-        if not ch: print(f"RESULT {slug} SAME (no headline off by > 0.4%)"); return 0
+        ch = wire_h1(os.path.join(new, slug), sel=sel)
+        if not ch: print(f"RESULT {slug} SAME (" + ("no headline off by > 0.4%" if sel == "h1" else f"no '{sel}' word on a different line in the backup font") + ")"); return 0
         pages = sorted(ch); rc, rn = [], []
         for _ in range(runs): rc.append(measure(cur, slug, pages)); rn.append(measure(new, slug, pages))
         keep = []
@@ -543,7 +619,7 @@ def h1_auto(d, runs=2):
             ca, na = sum(a) / runs, sum(b_) / runs
             ok = na < ca - 0.002
             if ok and moved_boxes(cur, new, slug, [pp]): ok = False; print(f"    {pp or 'home'}: finished page moved, skip")
-            print(f"    {pp or 'home'} (headline off {ch[pp][1]*100:.1f}%): {ca:.3f} -> {na:.3f} {'KEEP' if ok else 'no'}")
+            print(f"    {pp or 'home'} ({ch[pp][2] or f'{sel} off {ch[pp][1]*100:.1f}%'}): {ca:.3f} -> {na:.3f} {'KEEP' if ok else 'no'}")
             if ok: keep.append((pp, ca, na))
         for pp, _, _ in keep:
             rel = os.path.join(pp, "index.html") if pp else "index.html"
