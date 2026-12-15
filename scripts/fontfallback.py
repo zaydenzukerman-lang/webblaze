@@ -564,7 +564,10 @@ def wire_h1(d, pages=None, tol=0.004, sel="h1"):
                         pg.evaluate("document.fonts.ready.then(() => 1)")
                 except Exception: continue
                 hs = ph.evaluate(H1_JS, [fams, sel])
-                if not hs or set(s for s, _, _ in hs) != set(s for s, _, _ in (dk.evaluate(H1_JS, [fams, sel]) or [])) or len(set(s for s, _, _ in hs)) != 1: continue
+                # desktop must use the same stack, OR show none of it (phone-only call bars: flaaccountants '.cb .btn' 12-15 —
+                # a rule on a hidden element can't change the desktop page)
+                dks = set(s for s, _, _ in (dk.evaluate(H1_JS, [fams, sel]) or []))
+                if not hs or (dks and set(s for s, _, _ in hs) != dks) or len(set(s for s, _, _ in hs)) != 1: continue
                 stack, fam = hs[0][0], hs[0][1]
                 cur = next(x for x in (f"{fam} Fallback Caps", f"{fam} Fallback") if f'"{x}"' in stack)
                 if sel != "h1":
