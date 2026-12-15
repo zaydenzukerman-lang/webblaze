@@ -55,6 +55,11 @@ def check(root):
         for i,u in enumerate(re.findall(r'<video\b[^>]*\bposter=["\']([^"\']+)',body,re.I)):   # video cover image = a visible slot
             if not LOGO.search(base(u)): slots[base(u)].append(f'{rel}#poster{i}')
         for m2 in re.finditer(r'(?:href|src|content|poster)=["\']([^"\']+)',t): used.add(os.path.basename(m2.group(1).split('?')[0]))
+        # every srcset on ANY tag counts as used (<picture><source srcset="a-md 900w, a 1600w">, <link imagesrcset>): 12-15 the
+        # <img>-only scan called dipasquale's 1600w desktop hero 'not referenced' = a delete-me hint that would break the hero
+        for s2 in re.findall(r'(?:image)?srcset=["\']([^"\']+)',t,re.I):
+            for c in s2.split(','):
+                if c.strip(): used.add(os.path.basename(c.strip().split()[0].split('?')[0]))
     for css in [os.path.join(d,f) for d,_,fs in os.walk(root) for f in fs if f.endswith('.css')]:
         for u in re.findall(r'url\(\s*["\']?([^"\')]+)',open(css,errors='ignore').read()):
             used.add(os.path.basename(u))
