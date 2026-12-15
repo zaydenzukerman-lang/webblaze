@@ -479,7 +479,8 @@ def wire_h1(d, pages=None, tol=0.004):
     Returns {page: n_faces} of pages changed."""
     from playwright.sync_api import sync_playwright
     d = d.rstrip("/"); slug = os.path.basename(d); fams = site_fams(d)
-    pages = pages if pages is not None else [""] + sorted(os.path.dirname(os.path.relpath(f, d)) for f in glob.glob(os.path.join(d, "*", "index.html")))
+    # every depth (12-15 wb-0): deep pages (services/x, team/y) were never checked and 32 of 276 jumped >= 0.02
+    pages = pages if pages is not None else sorted(os.path.dirname(os.path.relpath(f, d)) for f in glob.glob(os.path.join(d, "**", "index.html"), recursive=True))
     srv = _serve(os.path.dirname(d)); done = {}
     try:
         with sync_playwright() as p:
