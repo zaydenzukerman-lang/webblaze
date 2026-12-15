@@ -14,6 +14,7 @@ sent = set(s.jload(s.LF_SENT, [])); pv = s.jload(s.PREVIEWS, {})
 pva = s.preview_added(pv) if hasattr(s, "preview_added") else {}
 pool = sorted(s.jload(s.LF_LEADS, []), key=lambda L: (L["domain"] not in pv, pva.get(L["domain"], 0), -L["score"]))
 on_call = {c.get("domain") for c in s.jload(s.CALL_LIST, [])}
+pooled = {L["domain"] for L in pool}
 print("pool", len(pool), "db", len(db), "previews", len(pv))
 unsent = []
 for d,slug in pv.items():
@@ -21,7 +22,11 @@ for d,slug in pv.items():
     # 12-11 wb-3: 'approved' = already queued in leads.json (steps 0), waiting for a send slot -- NOT dropped by a gate.
     # Queued leads never appear in the target list below (that list = leads queue() could still pick).
     tag = " QUEUED (waits for a send slot)" if r and r["status"] == "approved" else ""
-    if (not r or r["status"] == "approved") and d not in sent and d not in on_call: unsent.append(d)   # call-list leads never get the email
+    # 12-15 wb-3: a preview leadfinder no longer pins into leads.json was dropped by a gate (overseastax: its only claim, a
+    # 2021 footer, became (c) 2026 -> 'CLAIM GONE'). It can't send, so it doesn't count toward the pace rule.
+    gone = not r and d not in sent and d not in on_call and d not in pooled
+    if gone: tag = " NOT IN POOL (a gate dropped it, can't send; see leadfinder-cron.log)"
+    if (not r or r["status"] == "approved") and d not in sent and d not in on_call and not gone: unsent.append(d)   # call-list leads never get the email
     print(" PV", d, slug, "db-status:", r and r["status"], "steps:", r and len(r.get("steps",[])), tag)
 # pace rule (ROLE): more than 8 unsent previews = build none, polish instead
 print("UNSENT previews: %d (queued %d) -> %s" % (len(unsent), sum(1 for x in db if x["domain"] in unsent and x["status"] == "approved"),
