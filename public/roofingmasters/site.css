@@ -215,3 +215,5 @@ input:user-invalid{border-color:var(--red)}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 .ft .eyebrow{color:#fff}
+/* wb-5 12-15: breadcrumb = one line on phones (long current-page name ends in an ellipsis) so it can not flip to 2 rows when the web font swaps in (gutters 360px, wrapflip.py) */
+@media (max-width:700px){.crumb ol{flex-wrap:nowrap;white-space:nowrap;overflow:hidden}.crumb li:last-child{overflow:hidden;text-overflow:ellipsis;min-width:0}}
