@@ -85,8 +85,13 @@ EDGE = """(m) => {
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+        def handle_error(self, request, client_address):   # browser dropped a request mid-send: harmless, don't bury real errors in sweep logs
+            if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)): return
+            super().handle_error(request, client_address)
     h = functools.partial(Quiet, directory=ROOT)
-    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), h); srv.daemon_threads = True
+    srv = Server(("127.0.0.1", 0), h)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
