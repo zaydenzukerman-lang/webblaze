@@ -372,7 +372,12 @@ def recheck_problems(lead, br, timer=None):
                 y = max(ys); pts = 6 if y <= YEAR - 5 else 3; ev = "footer copyright says %d" % y
         elif k == "placeholder":
             if blocked:
-                if not lf.PLACEHOLDER.search(text): why = "placeholder text not on the page any more"
+                # 12-16 Hermes: roofing-masters' host firewall (xpguard 'Security check', HTTP 403) answered the browser AND the
+                # plain re-read, so 'no Lorem ipsum' only meant 'page not read' -> claim_check said GONE (skipped for good).
+                # Plain re-read failed or is itself a bot wall = unknown, like 'title' and 'outdated' above.
+                if raw_title is None or (len(text) < 400 and (CHALLENGE.search(text + raw_title) or re.search(r"security check", raw_title, re.I))):
+                    why = "bot check in the browser and the plain re-read is blocked too, can't confirm the placeholder"
+                elif not lf.PLACEHOLDER.search(text): why = "placeholder text not on the page any more"
             elif "placeholder" in br:
                 hits = br["placeholder"]
                 if hits: ev = 'placeholder text visible on page: "%s"%s' % ((hits[0].get("text") or "")[:40], "" if hits[0].get("how") == "visible" else " (%s)" % hits[0].get("how"))
