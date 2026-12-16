@@ -258,3 +258,5 @@ p{margin:0 0 1em}
 .callbar svg{width:20px;height:20px;fill:currentColor}
 @media(min-width:941px){.callbar{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+/* wb-7 12-15: the 15 project pills took 10-12 rows on phones and the count changed when the web font loaded (412px page jumped 0.085). Phones: one sideways-scrolling row = no jump + shorter first screen */
+@media (max-width:700px){.jump{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:4px}.jump a{flex:none;white-space:nowrap}}

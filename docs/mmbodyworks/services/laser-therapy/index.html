@@ -98,7 +98,7 @@ nav .dd{display:block;position:static;box-shadow:none;padding:0 0 6px 14px;min-w
 }
 @media(max-width:620px){.g3,.g4,.g2,.gal{grid-template-columns:1fr}.post{grid-template-columns:1fr}.post img{width:100%;height:190px}
 section.s{padding:44px 0}.hero{min-height:500px}.logo img{width:160px}.person img{max-width:260px}}
-</style>
+/* wb-7 12-15: these buttons fit one row in the backup font but two in the real font at these phone widths, so the page jumped when the font loaded (wrapflip.py). Stack them at the widths where the real font stacks them anyway = same final look, no jump */@media (max-width:421px){.prose>.btns{flex-direction:column;align-items:flex-start}}</style>
 <script type="application/ld+json">{
  "@context": "https://schema.org",
  "@type": "LocalBusiness",

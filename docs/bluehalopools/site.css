@@ -189,3 +189,5 @@ footer .bot{margin-top:44px;padding-top:20px;border-top:1px solid rgba(255,255,2
 /* white cards inside .dark sections were inheriting the pale dark-section text */
 .tapnote,.dark .split p.tapnote,.dark .head p.tapnote,.dark .split .trend p,.dark .head .trend p{color:var(--mut)}
 .dark .split .trend p.rth,.dark .head .trend p.rth{color:var(--ink)}
+/* wb-7 12-15: these buttons fit one row in the backup font but two in the real font at these phone widths, so the page jumped when the font loaded (wrapflip.py). Stack them at the widths where the real font stacks them anyway = same final look, no jump */
+@media (max-width:421px){.hero .row{flex-direction:column;align-items:flex-start}}

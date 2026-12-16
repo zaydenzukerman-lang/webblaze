@@ -214,3 +214,5 @@ p{margin:0 0 1em}
 .foot-bottom .muted{color:#7d838f}
 /* a11y contrast (2026-12-12) */
 .svc p{color:#fff}
+/* wb-7 12-15: these buttons fit one row in the backup font but two in the real font at these phone widths, so the page jumped when the font loaded (wrapflip.py). Stack them at the widths where the real font stacks them anyway = same final look, no jump */
+@media (max-width:415px){.hero-cta{flex-direction:column;align-items:flex-start}}

@@ -207,3 +207,5 @@ body{padding-bottom:54px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 /* wb-6 12-15: hero buttons always stack at <=412px (the real font already stacks them there); 408-412px phones painted them side by side in the backup font, then jumped when the font arrived (wrapflip.py, biscayne-park 0.11) */
 @media (max-width:412px){.hero-btns{flex-direction:column;align-items:flex-start}}
+/* wb-7 12-15: at 360-363px the 4 trust pills took 3 rows in the backup font and 4 in the real one (page jumped 0.029 on 360px phones, wrapflip.py). Up to 363px they always stack, which is how the real font shows them at 360px anyway */
+@media (max-width:363px){.trust{flex-direction:column;align-items:flex-start}}

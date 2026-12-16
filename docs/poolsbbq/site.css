@@ -210,3 +210,7 @@ p{margin:0 0 1em}
 .foot-bottom .muted{color:#708892}
 /* a11y contrast (2026-12-12) */
 .svc p{color:#fff}
+/* wb-7 12-15: at 412-415px the 4 badges took 4 rows in the backup font and 3 in the real one (page jumped 0.029 on load, wrapflip.py). Up to 415px they always stack = no jump */
+@media (max-width:415px){.hero-badges{flex-direction:column;align-items:flex-start}}
+/* wb-7 12-15: at 412-427px the address went to a 2nd line in the backup font but fit on one in the real font (contact page jumped 0.023). Up to 427px it always sits under its label, like on every smaller phone */
+@media (max-width:427px){.office .phone-list li:first-child{flex-direction:column;align-items:flex-start}}

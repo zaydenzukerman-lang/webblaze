@@ -243,3 +243,5 @@ form.qf{background:#fff;color:var(--txt);border-radius:var(--r);padding:clamp(20
 .center{text-align:center}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+/* wb-7 12-15: these buttons fit one row in the backup font but two in the real font at these phone widths, so the page jumped when the font loaded (wrapflip.py). Stack them at the widths where the real font stacks them anyway = same final look, no jump */
+@media (max-width:413px){.hero .ctas{flex-direction:column;align-items:flex-start}}
