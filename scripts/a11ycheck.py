@@ -111,6 +111,7 @@ def main(argv):
         for slug in slugs:
             pages = sorted(glob.glob(os.path.join(ROOT, slug, "**", "*.html"), recursive=True))
             pages = [f for f in pages if "email-preview" not in f]
+            if not pages: print(f"FAIL {slug}: no such preview folder (or no .html pages) at {os.path.join(ROOT, slug)} - check the slug"); bad += 1; continue
             n = 0; groups = {}
             for fp in pages:
                 rel = os.path.relpath(fp, ROOT).replace("index.html", "")

@@ -28,6 +28,9 @@ def ahash(fp):
     except Exception: return None
 def check(root):
     root=os.path.abspath(root); slug=os.path.basename(root); fails=[]; warns=[]
+    # A wrong slug (e.g. the domain instead of the folder name) used to print "0 pages, 0 FAIL" = looked like a pass.
+    if not os.path.isdir(root) or not any(f.endswith('.html') for _,_,fs in os.walk(root) for f in fs):
+        print(f'== {slug}: FAIL no such preview folder (or no .html pages) at {root} - check the slug in previews.json'); return False
     pages=[os.path.join(d,f) for d,_,fs in os.walk(root) for f in fs if f.endswith('.html')]
     slots=collections.defaultdict(list); titles=collections.defaultdict(list); used=set()
     for fp in sorted(pages):

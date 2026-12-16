@@ -59,6 +59,7 @@ def main(argv):
             pages = [os.path.join(root, slug, "index.html")]
             if allpages:
                 pages = sorted(f for f in glob.glob(os.path.join(root, slug, "**", "*.html"), recursive=True) if "email-preview" not in f)
+            if not os.path.isfile(os.path.join(root, slug, "index.html")): print(f"FAIL {slug}: no such preview folder (no index.html) at {os.path.join(root, slug)} - check the slug"); fails += 1; continue
             worst = 0; sf = sw = 0; sitewaste = 0
             for fp in pages:
                 rel = os.path.relpath(fp, root).replace("index.html", "")
