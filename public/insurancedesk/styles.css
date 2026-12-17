@@ -97,3 +97,4 @@ nav.open{display:flex}nav a:not(.btn){padding:14px 0;border-bottom:1px solid var
 @media(max-width:480px){.fgrid,.facts,.facts.one{grid-template-columns:1fr}.logo span:last-child{font-size:.95rem}}
 
 .svc>h3{margin:0;align-self:center}.svc>p{grid-column:1/-1;margin-top:14px}.svc>.row,.svc>.num{grid-column:1/-1}
+.svc>.row{flex-direction:column;align-items:flex-start}
