@@ -84,8 +84,12 @@ class Verifier:
             ans = dns.resolver.resolve(domain, "MX", lifetime=8)
             return [str(r.exchange).rstrip(".").lower() for r in sorted(ans, key=lambda r: r.preference)
                     if str(r.exchange).rstrip(".")]
-        except Exception:
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
             return []
+        except Exception:
+            # 12-17 Garbo: timeout / SERVFAIL / our own DNS blip = UNKNOWN, not "no MX". It used to cache every guess
+            # as invalid for 30 days (19 of 73 'no MX' domains had a real MX, e.g. roofing-masters.com on 12-12).
+            return None
 
     @staticmethod
     def provider(host):
@@ -115,6 +119,11 @@ class Verifier:
         if not todo:
             return res, info
         mxs = self.mx(domain)
+        if mxs is None:
+            for e in todo:
+                res[e] = "unknown"
+            info["note"] = "MX lookup failed (DNS), not cached"
+            return res, info
         if not mxs:
             for e in todo:
                 res[e] = "invalid"; self.cache[e] = {"s": "invalid", "t": now, "why": "no MX"}
