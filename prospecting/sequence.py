@@ -26,9 +26,13 @@ LF_LEADS = os.path.join(HERE, "leadfinder", "leads.json"); LF_SENT = os.path.joi
 USER = "zayden@webblaze.io"; NAME = "Zayden Zukerman"
 PW = open(os.path.expanduser("~/.maya-gmail-pass")).read().strip()
 CAL = "https://calendly.com/zayden-webblaze/30min"
-SEO_SHARE = 4             # 12-07: restored after Instantly dedupe (instantly_hit/hold_instantly_dupes); sim showed 0 overlap
+SEO_SHARE = 6             # head 1216-152506-56b2: was 4. +2 = the site-track first-email slots moved to the $99 Fix-Up (2-week test
+                          # from Thu 12-17, report replies per offer ~12-31). Revert = SEO_SHARE 4, SITE_CAP 4, SITE_PREVIEW_ONLY False.
+                          # 12-07: restored after Instantly dedupe (instantly_hit/hold_instantly_dupes); sim showed 0 overlap
 DAILY_CAP = 10            # raise to 20 once a business mailing address is in the footer (CAN-SPAM)
-SITE_CAP = 4              # head 12-07 (1207-183608): NEW site-track first emails/day. zayden@webblaze.io is the only inbox.
+SITE_PREVIEW_ONLY = True  # head 1216-152506-56b2: site-track first emails ONLY carry a daily preview (daily_previews.py, 2/day, Zayden's
+                          # standing system, untouched). Non-preview site leads no longer get a cold first email (those slots = $99 track).
+SITE_CAP = 2              # head 1216-152506-56b2: was 4 -> 2 = the 2 daily previews; the other 2 moved to SEO_SHARE ($99). Orig: head 12-07 (1207-183608): NEW site-track first emails/day. zayden@webblaze.io is the only inbox.
                           # Ramp +2/day per week ONLY if bounces stay under 2% and no spam blocks. SEO = SEO_SHARE; totals = TOTAL_CAP.
 TOTAL_CAP = 16            # head 1210-031323-3746: FULL-cap days send at most this many emails in total. Follow-ups go first
                           # (hot leads, then oldest due); new first emails fill what is left, up to NEW_CAP. Half-cap days unchanged.
@@ -173,7 +177,9 @@ def biz_name(L):
     2026-12-07 (head): 33 live leads were greeted with a bare domain ("recycler.car-part.com's site") and SEO names
     cut at 60 chars ("Steiger Facial Plastic Surgery: Dr. Jaco..."). Never print a domain or a cut-off name."""
     b = (L.get("business") or "").strip()
-    b = re.split(r"\s+[|\u2013\u2014-]\s+|:\s+", b)[0].strip() if re.search(r"\s+[|\u2013\u2014-]\s+|:\s+", b) else b
+    parts = [x.strip() for x in re.split(r"\s+[|\u2013\u2014-]\s+|:\s+", b)] if re.search(r"\s+[|\u2013\u2014-]\s+|:\s+", b) else [b]
+    b = parts[0]
+    if len(parts) > 1 and re.fullmatch(r"[A-Z&]{2,6}", b) and len(parts[1]) > len(b): b = parts[1]   # 12-16 Garbo: "TCLG | The Campbell Law Group P.A." printed "Tclg"
     if not b or len(b) >= 60: return ""
     if b.lower() == L["domain"].lower() or re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,}", b.lower()): return ""
     return nice_biz(b, L["domain"])
@@ -239,10 +245,74 @@ def seo_region(L):
     return "Florida" if p and p[0] >= 27.0 else "South Florida"
 
 
+# head 1216-150527-1f65 (Zayden approved): SEO-track cold emails lead with the "$99 Google Maps Fix-Up" (one-time, credited to
+# month 1 if they start the monthly plan within 30 days). Reply "yes" -> Zayden sends a FreshBooks invoice. Never promise a rank,
+# calls, reviews or Google approval speed (ENTRY-OFFER-PLAN-1216 never-promise list). A lead keeps the offer its step 0 went out
+# with (steps[0]["offer"]), so a follow-up never mentions an offer the first email didn't make. "" = back to the old call ask.
+SEO_OFFER = "fix99"
+def seo_offer(L):
+    st = L.get("steps") or []
+    return (st[0].get("offer") or "") if st else SEO_OFFER
+
+# head 1216-154154-9091 (Zayden's lead criterion: strong in one area, weak in the one we sell; name the strength).
+# Review strength vs the top 3 on the SAME search. Thresholds (Garbo, head asked me to choose): rating >= 4.5, >= 20 reviews,
+# and reviews >= half the top 3's median review count ("close to or above"). "better" = rating >= EVERY top-3 rating AND
+# reviews >= EVERY top-3 count (only then the email says "as good as or better"). Any missing number = no strength claim.
+STRONG_RATING, STRONG_MIN_REVIEWS, STRONG_MEDIAN_FRAC = 4.5, 20, 0.5
+def _num(v):
+    try: return float(str(v).replace(",", ""))
+    except (TypeError, ValueError): return None
+def review_strength(rating, reviews, comps):
+    """'better' | 'strong' | None from (rating, review count, top-3 competitor dicts with rating/reviews)."""
+    r, n = _num(rating), _num(reviews); top = (comps or [])[:3]
+    if r is None or n is None or len(top) < 3: return None
+    cr = [_num(c.get("rating")) for c in top]; cn = [_num(c.get("reviews")) for c in top]
+    if any(v is None for v in cr + cn): return None
+    import statistics
+    if r < STRONG_RATING or n < STRONG_MIN_REVIEWS or n < STRONG_MEDIAN_FRAC * statistics.median(cn): return None
+    return "better" if r >= max(cr) and n >= max(cn) else "strong"
+def live_strength(x):
+    """Strength for the email = ONLY numbers from today's live Maps re-pull (recheck_rank stores live_rating/live_reviews
+    and the live top 3). No live pull today -> None (v1 opening, no strength named)."""
+    if (x.get("live_checked") or "")[:10] != time.strftime("%Y-%m-%d"): return None
+    return review_strength(x.get("live_rating"), x.get("live_reviews"), x.get("competitors"))
+def pool_strength(L):
+    """Same rule on the stored pool numbers: only used to PREFER strong leads in queue(); the email re-checks live."""
+    return review_strength(L.get("rating"), L.get("reviews") if L.get("reviews") is not None else L.get("my_reviews"), L.get("competitors"))
+
+def draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist):
+    who = html.escape(biz) if real else "you"; who_t = biz if real else "you"
+    sv = live_strength(L) if step == 0 else None
+    if step == 0 and sv:   # head 9091 email 1 v2 (Zayden saw head's wording; only merge fields/grammar/verifiability adjusted)
+        rt = "%.1f" % _num(L["live_rating"]); nr = "{:,}".format(int(_num(L["live_reviews"])))
+        subject = ("%s, %s stars but #%d on Google Maps" % (first, rt, pos)) if first else (("%s: %s stars but #%d on Google Maps" % (biz, rt, pos)) if real else "%s stars but #%d on Google Maps" % (rt, pos))
+        how = "which is as good as or better than the top 3 above you" if sv == "better" else "which is strong"
+        paras = ['%s %s %s stars from %s reviews, %s. But when I searched "%s" on Google Maps, you came up #%d, behind %s%s Most people pick from the first few results.' % (biz if real else "You", "has" if real else "have", rt, nr, how, q, pos, clist, "" if clist.endswith(".") else "."),
+                 "I'm Zayden, a teenager in %s who fixes Google Business Profiles. For $99, one time, I'll fix the things on your profile that are holding it back, and set you up so a happy customer can leave a review in one tap (a link plus a QR card for your counter)." % seo_region(L),
+                 "You get before-and-after screenshots, and in 2 weeks I re-run the same search and send you the result, good or bad. If you're not happy with the work, I refund the $99.",
+                 'If you start my monthly plan within 30 days, the $99 comes off the first month. Want it? Just reply "yes" and I\'ll send the invoice.']
+    elif step == 0:   # head 9091: no strength we can verify today -> v1's opening (rank + top 3), v2 body
+        subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
+        top = (" The top 3 were %s%s" % (clist, "" if clist.endswith(".") else ".")) if clist else ""
+        paras = ['When I searched "%s" on Google Maps, %s came up #%d.%s Most people pick from the first few results.' % (q, who_t, pos, top),
+                 "I'm Zayden, a teenager in %s who fixes Google Business Profiles. For $99, one time, I'll fix the things on your profile that are holding it back, and set you up so a happy customer can leave a review in one tap (a link plus a QR card for your counter)." % seo_region(L),
+                 "You get before-and-after screenshots, and in 2 weeks I re-run the same search and send you the result, good or bad. If you're not happy with the work, I refund the $99.",
+                 'If you start my monthly plan within 30 days, the $99 comes off the first month. Want it? Just reply "yes" and I\'ll send the invoice.']
+    elif step == 1:
+        subject = None
+        paras = ['Bumping this in case it got buried. The $99 Google Maps fix-up for %s is still open: I fix up the profile, you get before-and-after screenshots, and I re-check the "%s" search 2 weeks later. If you\'re not happy with the work, I refund the $99. Just reply "yes" and I\'ll send the invoice.' % (who_t, q)]   # head 9091: refund line
+    else:
+        subject = None
+        paras = ['I\'ll stop emailing after this one. If you ever want your Google Business Profile fixed up for $99, reply "yes" anytime and I\'ll send the invoice. Good luck with %s.' % (biz if real else "the business")]
+    body = "<p %s>%s</p>\n" % (P, hi) + "".join("<p %s>%s</p>\n" % (P, html.escape(t, quote=False)) for t in paras) + '<p style="margin:0 0 14px">Thanks,<br>Zayden</p>%s%s' % (SIG, OPTOUT)
+    text = hi + "\n\n" + "\n\n".join(paras) + "\n\nThanks,\nZayden" + ("\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again." if step == 0 else "")
+    return subject, body, text
+
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
     q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", comp_name_clean.clean(c["name"], q)), flags=re.I) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
     clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
+    if seo_offer(L) == "fix99": return draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist)
     if step == 0:
         subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
         line = 'Your website looks great. But when I searched "%s" on Google Maps, %s came up #%d, below %s%s Most people never scroll past the top 3, so a lot of those customers end up calling them.' % (q, html.escape(biz), pos, html.escape(clist), "" if clist.endswith(".") else ".")   # 12-11 Hermes wb-6: 'Karp Law Firm, P.A..' (684 pool leads end in '.')
@@ -796,6 +866,7 @@ def queue(limit):
     pool = sorted(jload(LF_LEADS, []), key=lambda L: (L["domain"] not in pv, pva.get(L["domain"], 0), -L["score"]))   # leads with a finished preview go first
     for L in pool:
         if L["domain"] in have or L["domain"] in sent_lf: continue
+        if SITE_PREVIEW_ONLY and L["domain"] not in pv: continue   # head 56b2: site track = preview emails only (pool is preview-first, so this cuts the tail)
         if L.get("replied"): continue   # 12-07: desk keeps past repliers for Zayden's personal touch; never a cold email
         if law_hold(L): continue   # head 12-07: law leads held (same as the SEO attorney drop); 12-08 b5c0: niche OR domain/title
         sys.path.insert(0, os.path.join(HERE, "seo")); import chain_rules
@@ -847,7 +918,9 @@ def queue(limit):
         if len(added) >= limit: break
     # SEO track: good websites that aren't in Google Maps' top 3 (seo/leads.json from seofinder.py)
     seo_room = max(0, caps()[1] - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))
-    for L in jload(os.path.join(HERE, "seo", "leads.json"), []):
+    seo_pool = jload(os.path.join(HERE, "seo", "leads.json"), [])
+    seo_pool = sorted(seo_pool, key=lambda L: pool_strength(L) is None)   # head 9091: review-strong leads first (stable: old order within each group)
+    for L in seo_pool:
         if seo_room <= 0: break
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
         o = L.get("owner") or {}; to, fb = pick_to(dict(o, best_email=""), L)   # 95a1: owner address only via greet_rules.better_to
@@ -943,6 +1016,7 @@ def recheck_rank(x, dry=False):
         log("RANK RECHECK skip %s: #%s -> #%d, outside #4-#%d -> dropped" % (x["domain"], old, new, seo_instantly.MAX_POS)); return False
     comps = [dict(pos=c["pos"], name=c["name"], domain=c.get("domain", ""), rating=c.get("rating"), reviews=c.get("reviews"), maps=c.get("maps", ""))
              for c in r["rows"] if c["pos"] < new][:3]
+    x.update(live_rating=hit.get("rating"), live_reviews=hit.get("reviews"), live_checked=now())   # head 9091: the lead's OWN live numbers (strength line)
     x.update(pos=new, competitors=comps, shown=len(r["rows"]), rank_checked=now()); x.pop("rank_recheck", None); x.pop("rank_recheck_fails", None); x.pop("rank_recheck_netdays", None)
     log("RANK RECHECK ok %s: #%s -> #%d (%d loaded)" % (x["domain"], old, new, len(r["rows"])))
     if not dry:   # clear the flag at the source too, so nothing else quotes the stale number
@@ -1208,6 +1282,8 @@ def send_one(x, step, smtp, to=None):
     smtp.send_message(msg)
     rec = dict(n=step, sent_at=now(), message_id=msg["Message-ID"], subject=msg["Subject"], to=msg["To"])
     if step == 0 and x.get("kind") != "seo" and not preview_url(x): rec["v"] = ab_variant(x)    # bf26 A/B tag
+    if step == 0 and x.get("kind") == "seo" and SEO_OFFER: rec["offer"] = SEO_OFFER                # 1f65: follow-ups match the first email's offer
+    if step == 0 and x.get("kind") == "seo" and SEO_OFFER == "fix99": rec["copy"] = "v2-" + (live_strength(x) or "v1open"); rec["live"] = [x.get("live_rating"), x.get("live_reviews")]   # head 9091: readout per copy
     return rec
 
 
@@ -1283,6 +1359,54 @@ def hold_gate(db):
         if why: n += 1; gate_log(x["to"], why, x["domain"]); log("EMAIL GATE %s %s (%s)" % (x["status"], x["to"], why))
     return n
 
+LEAD_STATUS = os.path.join(HERE, "LEAD-STATUS.md")
+def contact_guard(due, db, dry=False):
+    """head 1216-150527-1f65, Zayden's hard rule: never more than one email to the same person in 2 days, max 3 emails per
+    person, and no cold email to anyone in an open thread / already emailed today by ANY tool (hand sends, re-opens, post-call).
+    Reads Gmail itself (contact_rules.history), not just this file's steps, plus LEAD-STATUS.md (warm leads are hand-handled).
+    Fails closed: if Gmail or LEAD-STATUS can't be read, nothing is sent this run."""
+    import contact_rules
+    if not due: return due
+    try: ls = open(LEAD_STATUS).read().lower()
+    except Exception as e: log("CONTACT GUARD: can't read LEAD-STATUS.md (%s) -> nothing sent this run" % e); return []
+    try: M = contact_rules._login()
+    except Exception as e: log("CONTACT GUARD: Gmail login failed (%s) -> nothing sent this run" % e); return []
+    keep, tally = [], {}
+    def stop(x, n, why, key):
+        tally[key] = tally.get(key, 0) + 1
+        log("CONTACT GUARD %s step %d -> %s: %s" % (x["domain"], n, x["to"], why))
+        if dry: return
+        if n == 0: x["status"] = "held"
+        else: x["no_followup"] = True
+        x["notes"] = ((x.get("notes") or "") + " | CONTACT GUARD %s: %s" % (now()[:10], why)).strip(" |")
+    try:
+        for x, n in due:
+            addrs = [a for a in (x.get("to"), x.get("fallback")) if a]
+            hit = next((t for t in addrs if re.search(r"(?<![a-z0-9._%+-])" + re.escape(t.lower()) + r"(?![a-z0-9-])", ls)), None) or \
+                  (x["domain"] if re.search(r"(?<![a-z0-9.-])" + re.escape(x["domain"].lower()) + r"(?![a-z0-9-])", ls) else None)
+            if hit: stop(x, n, "in LEAD-STATUS.md (%s) = warm lead, hand-handled" % hit, "lead_status"); continue
+            if len(x.get("steps") or []) >= contact_rules.MAX_UNANSWERED: stop(x, n, "already %d steps" % len(x["steps"]), "cap"); continue
+            try: h = contact_rules.history(addrs, [x["domain"]], M)
+            except Exception as e:
+                tally["error"] = tally.get("error", 0) + 1
+                log("CONTACT GUARD %s: Gmail history failed (%s) -> not sent this run (no strike)" % (x["domain"], str(e)[:120])); continue
+            if n == 0:
+                why = contact_rules.verdict(h, cold_first=True)
+                if why: stop(x, n, why, "prior_contact"); continue
+            else:
+                if h["inbound"]: stop(x, n, "they have written to us (%d emails, last %s) = open thread, no cold follow-up" % (len(h["inbound"]), h["inbound"][-1].astimezone().strftime("%m-%d")), "open_thread"); continue
+                why = contact_rules.verdict(h, cold_followup=True)
+                if why and why.startswith("GAP"):
+                    tally["gap"] = tally.get("gap", 0) + 1; log("CONTACT GUARD %s step %d: %s -> waits" % (x["domain"], n, why)); continue
+                if why: stop(x, n, why, "cap"); continue
+            keep.append((x, n))
+    finally:
+        try: M.logout()
+        except Exception: pass
+    log("CONTACT GUARD: %d due -> %d clear %s" % (len(due), len(keep), tally))
+    return keep
+
+
 def send(dry):
     if os.path.exists(PAUSE_FILE):
         log("PAUSED (%s) -> nothing sent" % open(PAUSE_FILE).read().splitlines()[1:2]); print(open(PAUSE_FILE).read()); return
@@ -1317,6 +1441,8 @@ def send(dry):
             # and never less than FU_MIN_GAP days after the LAST email (a cap-delayed step 1 was followed by step 2 the very next day 31 times).
             if n in STEP_DAYS and datetime.now().date() >= max((t0 + timedelta(days=STEP_DAYS[n])).date(),
                     (datetime.fromisoformat(x["steps"][-1]["sent_at"]) + timedelta(days=FU_MIN_GAP)).date()): due.append((x, n))
+    due = contact_guard(due, db, dry)                             # head 1216-150527-1f65: 2-day spacing + 3-email cap + no cold email to open threads (reads Gmail)
+    if not dry: jsave(DB, db)
     # Follow-ups: first in line under TOTAL_CAP on full days (head 1210-031323-3746), counted inside DAILY_CAP on half days; the other caps limit NEW emails.
     # Order: hot-lead follow-ups, other follow-ups, then new emails with a preview, then new without.
     due.sort(key=lambda t: (t[1] == 0, t[0].get("score", 0) < 99, not preview_url(t[0])))
@@ -1342,7 +1468,7 @@ def send(dry):
     new_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0)
     seo_today = sum(1 for x in db for s in x["steps"] if s["sent_at"][:10] == today and s["n"] == 0 and x.get("kind") == "seo")
     seo0 = seo0[:max(0, seo_share - seo_today)]   # head 12-07: SEO stays SEO_SHARE/day, spare SEO leads no longer fill site slots
-    rest0 = [d for d in new0 if d[0].get("kind") != "seo"][:max(0, site_cap - (new_today - seo_today))]   # site first emails capped at SITE_CAP/day
+    rest0 = [d for d in new0 if d[0].get("kind") != "seo" and (preview_url(d[0]) or not SITE_PREVIEW_ONLY)][:max(0, site_cap - (new_today - seo_today))]   # site first emails capped at SITE_CAP/day
     mix = [d for pair in __import__("itertools").zip_longest(rest0, seo0) for d in pair if d]   # 6917: site, SEO, site... so a small cap still feeds both (and the A/B)
     due = [d for d in due if d[1] != 0] + mix
     room_new = max(0, daily_cap - new_today)
