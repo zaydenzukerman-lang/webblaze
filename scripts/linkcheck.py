@@ -1,8 +1,16 @@
 """Broken local link/image scan: every href/src/srcset/poster/url() in .html/.css under a folder must resolve to a file.
-Usage: python3 ~/webblaze/scripts/linkcheck.py ~/webblaze/docs   (scan docs/, the live copy)"""
+Usage: python3 ~/webblaze/scripts/linkcheck.py ~/webblaze/docs   (scan docs/, the live copy)
+       python3 ~/webblaze/scripts/linkcheck.py ~/webblaze/docs/<slug>   (one preview; /<slug>/... paths resolve from docs/)"""
 import os,re,sys,html,collections
 from urllib.parse import urlsplit,unquote
 ROOT=os.path.abspath(sys.argv[1])
+# Site root for absolute paths (/slug/x): the nearest folder up from ROOT that holds CNAME (docs/, public/).
+# Without this, scanning docs/<slug> resolved /<slug>/x as docs/<slug>/<slug>/x = hundreds of fake broken refs.
+SITE=ROOT
+_d=ROOT
+while _d!=os.path.dirname(_d):
+    if os.path.isfile(os.path.join(_d,'CNAME')): SITE=_d; break
+    _d=os.path.dirname(_d)
 attr=re.compile(r'''\b(?:href|src|poster|data-src|content)\s*=\s*["']([^"']+)["']''',re.I)
 srcset=re.compile(r'''\b(?:srcset|data-srcset|imagesrcset)\s*=\s*["']([^"']+)["']''',re.I)
 cssurl=re.compile(r'''url\(\s*["']?([^"')]+)["']?\s*\)''',re.I)
@@ -40,7 +48,7 @@ for fp in files:
         # skip things that aren't URLs (content= of meta with text)
         if ' ' in path and not path.startswith('/'): continue
         if '/' not in path and '.' not in path: continue
-        target=os.path.join(ROOT,path.lstrip('/')) if path.startswith('/') else os.path.normpath(os.path.join(os.path.dirname(fp),path))
+        target=os.path.join(SITE,path.lstrip('/')) if path.startswith('/') else os.path.normpath(os.path.join(os.path.dirname(fp),path))
         if not exists(target): broken[os.path.relpath(fp,ROOT)].add(r)
 n=sum(len(v) for v in broken.values())
 print('files scanned',len(files),'broken refs',n,'in',len(broken),'files')

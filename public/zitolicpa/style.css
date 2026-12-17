@@ -67,5 +67,5 @@ footer ul{list-style:none;padding:0;margin:0}footer li{margin:4px 0}
  nav.open{display:block}nav ul{flex-direction:column;align-items:stretch}.has-dd{flex-wrap:wrap}.has-dd>a{flex:1}
  .dd{display:block;position:static;border:0;border-left:3px solid var(--mag);width:100%;margin-left:14px}
  .hero .wrap,.grid2,.grid3,.split{grid-template-columns:1fr!important}.hero img{height:220px}
- .wel{grid-template-columns:1fr}.callbar{display:block}.brand b{font-size:1.05rem}section{padding:44px 0}
+ .wel{grid-template-columns:1fr}.g3tiles{grid-template-columns:1fr 1fr!important;gap:14px}.g3tiles .card{grid-column:1/-1}.g3tiles .photo{width:100%;padding:4px}.g3tiles .photo{max-width:216px;margin:0 auto}.callbar{display:block}.brand b{font-size:1.05rem}section{padding:44px 0}
 }
