@@ -753,7 +753,10 @@ def mx_ok(addr):
 ROLE_LOCAL = re.compile(r"(info|contact|contactus|office|admin|hello|sales|support|team|mail|email|frontdesk|front|service|"
                         r"services|quotes?|reception|appointments?|billing|help|inquir(y|ies)|enquir(y|ies)|marketing|"
                         r"accounting|orders|customerservice|webmaster|general|booking|bookings)\d*")
-NEGLECT = {"cert", "insecure", "outdated", "down", "localfile"}
+NEGLECT = {"cert", "insecure", "outdated", "down", "localfile", "placeholder"}
+# 12-17 Garbo wb-4: + "placeholder" (Lorem ipsum left on the live site = template never finished, so the info@ it prints
+# can be template filler too). info@roofing-masters.com (placeholder only) bounced 550 No Such User on 12-17; site-track
+# role inbox + placeholder bounced 3/6 all-time vs personal address + placeholder 0/5. Those leads go to the call list.
 EMAIL_RE = re.compile(r"[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9_+-])?@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
 GATE_LOG = os.path.join(DIR, "email_gate.json")      # {address: {reason, domain, at}}: every address the gate refused
 _BOUNCED = None
