@@ -94,6 +94,6 @@ nav.open{display:flex}nav a:not(.btn){padding:14px 0;border-bottom:1px solid var
 .callbar{display:grid;grid-template-columns:1.4fr 1fr;gap:8px;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;padding:8px 10px;border-top:1px solid var(--line)}
 .callbar .btn{padding:13px 8px}.btn-line{border-color:var(--navy)}
 }
-@media(max-width:480px){.fgrid,.facts.one{grid-template-columns:1fr}.logo span:last-child{font-size:.95rem}}
+@media(max-width:480px){.fgrid,.facts,.facts.one{grid-template-columns:1fr}.logo span:last-child{font-size:.95rem}}
 
 .svc>h3{margin:0;align-self:center}.svc>p{grid-column:1/-1;margin-top:14px}.svc>.row,.svc>.num{grid-column:1/-1}

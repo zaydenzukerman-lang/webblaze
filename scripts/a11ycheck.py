@@ -7,6 +7,8 @@ Usage: python3 ~/webblaze/scripts/a11ycheck.py ~/webblaze/docs/<slug> [more...] 
 Options: -v = list every failing element (default: first 3 per rule per page)
          --mobile = 390x844 phone width (sticky call bars, mobile-only layouts) + opens the menu on each homepage and checks it too,
                     + 'edge-text': visible text closer than 8px to the left/right screen edge (or running off it) on every page
+                    + 'cramped-text': a 6+ word paragraph squeezed under 130px wide (< 3 words a line, <br> breaks not counted), e.g. a 2-col grid
+                      whose inline style beats the phone media rule; names the grid/flex parent that causes it
 Big runs: one slug per process with a time cap (perl -e 'alarm 600; exec @ARGV' python3 ...) so one stuck page can't stall the rest.
 Automated checks find only part of the problems: never call a site 'ADA compliant' because this passes.
 """
@@ -82,6 +84,45 @@ EDGE = """(m) => {
 }"""
 
 
+# Phone width: body paragraphs squeezed into a too-narrow column (an inline grid-template-columns / flex row beating
+# the phone media rule left alvarezmendoza + bfagroup/advisory cards at ~4 words a line; caught only by eye 12-17).
+# Flags a text block with 6+ words on 3+ lines, <= 20px font, under 130px wide, averaging < 3 words per line
+# (deliberate <br> breaks don't count as wrapping), and names the
+# nearest multi-column grid/flex parent (the usual cause). Skips big headings, short captions/stats/labels and data
+# tables (a 4-col tax-bracket table is narrow by design; a phone table redesign is a different fix).
+CRAMP = """() => {
+  const out = [], seen = new Set();
+  const desc = e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') +
+    (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  for (const el of document.querySelectorAll('p, li, dd, blockquote, div, span')) {
+    if (seen.has(el) || el.closest('[aria-hidden=true],nav,header,footer,svg,table')) continue;
+    if (el.checkVisibility && !el.checkVisibility({opacityProperty: true, visibilityProperty: true})) continue;
+    // only the block's own direct text (so a wrapper div doesn't re-count its children)
+    let txt = ''; const own = [];
+    for (const n of el.childNodes) if (n.nodeType === 3 || (n.nodeType === 1 && getComputedStyle(n).display.startsWith('inline'))) { txt += ' ' + n.textContent; own.push(n); }
+    const words = txt.trim().split(/\\s+/).filter(w => /[A-Za-z0-9]/.test(w)).length; if (words < 6) continue;
+    const cs = getComputedStyle(el); if (parseFloat(cs.fontSize) > 20) continue;
+    const w = el.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    if (w <= 0 || w >= 130) continue;
+    const tops = new Set();
+    for (const n of own) { const r = document.createRange(); r.selectNode(n);
+      for (const q of r.getClientRects()) if (q.width > 1 && q.height > 1) tops.add(Math.round(q.top)); }
+    const lines = tops.size; if (lines < 3) continue;
+    const brs = el.querySelectorAll(':scope > br').length;   // tuned on 21 hits 12-17: real = 75-120px at 1-2 words/line; 140-195px tables/stat tiles/media rows read fine
+    const wpl = words / Math.max(1, lines - brs); if (wpl >= 3) continue;
+    let a = el.parentElement, cause = '';
+    for (; a && a !== document.body; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.display.includes('grid') && s.gridTemplateColumns.trim().split(/\\s+/).length > 1) { cause = 'grid ' + desc(a) + ' cols=' + s.gridTemplateColumns + (a.style.gridTemplateColumns ? ' (INLINE style)' : ''); break; }
+      if (s.display.includes('flex') && !s.flexDirection.startsWith('column') && [...a.children].filter(c => c.getBoundingClientRect().width > 0).length > 1) { cause = 'flex row ' + desc(a); break; }
+    }
+    seen.add(el);
+    out.push({sel: desc(el), w: Math.round(w), wpl: Math.round(wpl * 10) / 10, cause: cause || 'narrow box', html: el.outerHTML.slice(0, 120), text: txt.trim().slice(0, 40)});
+  }
+  return out;
+}"""
+
+
 def serve():
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -128,6 +169,10 @@ def main(argv):
                         if edge:
                             res["violations"].append({"id": "edge-text", "nodes": [
                                 {"html": e["html"], "target": [e["sel"]], "edge": e} for e in edge]})
+                        cramp = pg.evaluate(CRAMP)
+                        if cramp:
+                            res["violations"].append({"id": "cramped-text", "nodes": [
+                                {"html": c["html"], "target": [c["sel"]], "cramp": c} for c in cramp]})
                     if mobile and rel.rstrip("/") == slug:   # homepage: open the menu and check it as well
                         tog = pg.evaluate(FIND_TOGGLE)
                         if not tog: print(f"  NOTE {slug}: no mobile menu toggle found (check by hand)")
@@ -149,10 +194,11 @@ def main(argv):
                     for nd in v["nodes"]:
                         d = (nd.get("any") or nd.get("all") or nd.get("none") or [{}])[0].get("data") or {}
                         # group repeats (same rule + same colors, or same element html) across pages
-                        e = nd.get("edge")
+                        e = nd.get("edge"); c = nd.get("cramp")
                         key = (v["id"], f"{d.get('fgColor')} on {d.get('bgColor')} = {d.get('contrastRatio')}:1 (need {d.get('expectedContrastRatio')})"
                                if v["id"] == "color-contrast" else
-                               f"text under 8px from the {e['side']} screen edge: {e['sel']} '{e['text'][:28]}'" if e else nd["html"][:120])
+                               f"text under 8px from the {e['side']} screen edge: {e['sel']} '{e['text'][:28]}'" if e else
+                               f"paragraph squeezed to {c['w']}px (~{c['wpl']} words a line) by {c['cause']}: '{c['text'][:28]}'" if c else nd["html"][:120])
                         g = groups.setdefault(key, {"pages": set(), "ex": nd["html"][:120], "sel": " ".join(nd["target"])[:80]})
                         g["pages"].add(rel + (" [menu open]" if v.get("menu") else ""))
                         if verbose:

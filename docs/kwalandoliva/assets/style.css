@@ -144,3 +144,5 @@ h1{font-size:clamp(2rem,5vw,3.1rem);font-weight:700}h2{font-size:clamp(1.5rem,3v
 .flinks{list-style:none;padding:0;margin:0}.flinks li{margin:6px 0}.ftr address{color:#c9dae8;line-height:1.8}
 .fbar{border-top:1px solid rgba(255,255,255,.18)}.fbar ul{list-style:none;margin:0;padding:18px 0;display:flex;gap:22px;flex-wrap:wrap}
 @media(max-width:900px){.fgrid{grid-template-columns:1fr 1fr}}@media(max-width:560px){.fgrid{grid-template-columns:1fr}}
+
+@media(max-width:600px){.prose table.nl,.prose table.nl tbody,.prose table.nl tr,.prose table.nl td{display:block;width:auto}.prose table.nl td:empty,.prose table.nl td:nth-child(2){display:none}.prose table.nl td+td{border-top:0}}
