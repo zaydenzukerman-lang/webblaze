@@ -12,7 +12,7 @@ Forest (dad) rewrote the W Employment Law pitch and SENT it. Match this going fo
   EVERY prospect always gets the "$629 discount." Nobody ever pays $949.** The discount just makes
   the buyer feel special. So: never frame the discount as limited-time / expiring / for-them-only
   in a way that could be checked; keep it as a simple "normally $949, yours is $629."
-- **Google Maps / local SEO = MONTHLY, $500/mo** — the money-maker, pitched to everyone. Separate
+- **Google Maps / local SEO = MONTHLY, $497/mo** — the money-maker, pitched to everyone. Separate
   from the website yearly.
 - **No lock-in**: cancel anytime, keep the site, move servers. Kills the risk objection.
 
