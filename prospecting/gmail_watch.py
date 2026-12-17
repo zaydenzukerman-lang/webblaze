@@ -27,6 +27,7 @@ LOG = os.path.join(HERE, "gmail_watch.log")
 LEADSTATUS = os.path.join(HERE, "LEAD-STATUS.md")
 TEAM = os.path.expanduser("~/claude-telegram-bot/team.py")
 LOOKBACK_DAYS = 14
+EXTRA_DOMAINS = {"euroautopartsdepot.com", "integramarinas.com", "williamsislandmarina.com"}
 # Leads whose replies/bookings also go straight to Mimir (head 11-30: Chris "books or names a time" -> head + Mimir at once)
 MIMIR_DOMAINS = {"savingspestcontrol.com", "wearebuggedout.com"}
 OUR_DOMAINS = ("webblaze.io", "meetwebblaze.com", "nowwebblaze.com", "appwebblaze.com", "getwebblaze.com",
@@ -54,7 +55,8 @@ def lead_keys():
     emails = {e for e in emails if not e.endswith(OUR_DOMAINS)}
     domains = {e.split("@")[1] for e in emails}
     free = {"gmail.com", "yahoo.com", "aol.com", "hotmail.com", "outlook.com", "icloud.com", "bellsouth.net", "comcast.net"}
-    return emails, domains - free
+    # 2026-12-16: lead domains with no email address in LEAD-STATUS (Euro Auto Parts: email euroapd.com, site euroautopartsdepot.com)
+    return emails, (domains - free) | EXTRA_DOMAINS
 
 
 def body_text(msg):
@@ -108,6 +110,11 @@ def main():
           # From a known lead, a calendar email IS the booking signal -> flag it, never skip it.
           if calendar and known:
               flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:400], "BOOKING (calendar email from a known lead)" + (" + FOUND IN SPAM" if spam else "")))
+              continue
+          # 2026-12-16 (head c268): a Calendly booking/cancel ("New Event: <name> - <time>") comes FROM @calendly.com and
+          # was dropped by AUTO_SENDERS. Any booking is top priority -> flag it to head with the exact text.
+          if frm.endswith("calendly.com") and subj.lower().startswith(("new event:", "canceled:", "cancelled:", "updated event:", "rescheduled")):
+              flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:2000], "BOOKING (Calendly)" + (" + FOUND IN SPAM" if spam else "")))
               continue
           if any(a in frm for a in AUTO_SENDERS): continue
           if any(subj.lower().startswith(a) or a in subj.lower() for a in AUTO_SUBJECTS): continue
