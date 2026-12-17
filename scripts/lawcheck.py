@@ -2,7 +2,7 @@
 Usage: python3 ~/webblaze/scripts/lawcheck.py ~/webblaze/docs/<slug> [more slugs...]   (exit 1 = a FAIL)
 Checks: every non-logo image used in exactly ONE slot site-wide (by name AND by pixels),
 AI-looking filenames, noindex on every page, title/description present + unique titles,
-img alt/width/height, leftover placeholders, unused image files.
+img alt/width/height, leftover placeholders, old footer copyright year, unused image files.
 """
 import os,re,sys,html,hashlib,collections
 try:
@@ -15,6 +15,9 @@ except ImportError:
 IMGEXT=('.webp','.jpg','.jpeg','.png','.avif','.gif')
 LOGO=re.compile(r'(logo|brand-|society|association|favicon|icon|badge|seal|bbb|accredit|member|partner|carrier|sprite|email-preview|og-image|award|cert)',re.I)
 AI=re.compile(r'(stockcake|ai-generated|aigenerated|nano-?banana|gemini|dall-?e|midjourney|higgsfield|firefly|generated)',re.I)
+import datetime
+THISYEAR=datetime.date.today().year
+CY=re.compile(r'(?i:copyright|\u00a9)[^\d.\n]{0,40}?\b((?:19|20)\d\d)\b(?:\s*[-\u2013]\s*((?:19|20)\d\d))?')
 PH=re.compile(r'(?:\b(?:TODO|TBD|XXX|FIXME)\b)|(?i:lorem ipsum|\{\{|\[(?:name|phone|address|city|insert)[^\]]*\]|example\.com|555-01\d\d)')
 def base(p):
     if re.match(r'(https?:)?//',p) and not re.search(r'webblaze\.io',p): return p.split('?')[0]   # external (e.g. YouTube hqdefault.jpg per video)
@@ -42,6 +45,10 @@ def check(root):
         else: titles[html.unescape(m.group(1).strip())].append(rel)
         if not re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'][^"\']{20,}',t,re.I): warns.append(f'{rel}: no/short meta description')
         for ph in set(x.group(0) for x in PH.finditer(re.sub(r'<[^>]+>',' ',body))): fails.append(f'{rel}: placeholder text "{ph}"')
+        # 12-17: copying the client's old footer year onto OUR new site (taxnow kept '(c) 2021' = the exact problem its email named)
+        for cm in CY.finditer(html.unescape(re.sub(r'<[^>]+>',' ',body))):
+            y=int(cm.group(2) or cm.group(1))
+            if y<THISYEAR: fails.append(f'{rel}: old footer year "{" ".join(cm.group(0).split())}" (use {THISYEAR})')
         # image slots: each <img>/<source>/inline url() = one slot; srcset variants collapse to one base
         for i,tag in enumerate(re.findall(r'<img\b[^>]*>',body,re.I)):
             srcs=re.findall(r'\b(?:src|data-src)=["\']([^"\']+)',tag)+[c.strip().split()[0] for s in re.findall(r'srcset=["\']([^"\']+)',tag) for c in s.split(',') if c.strip()]
