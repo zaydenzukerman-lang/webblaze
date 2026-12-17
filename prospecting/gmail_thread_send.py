@@ -7,7 +7,8 @@ the Instantly export so it works after Instantly closes. Head-approved 11-30 (ta
   python3 gmail_thread_send.py <key> <body.txt> --send     sends once, verifies in Gmail Sent, prints MID
 Guards (any fail = exit 2, nothing sent): recipient + In-Reply-To present and well-formed; nothing already sent by
 us from Gmail to this address since 11-30 (no double send); no NEW mail from them in Gmail since we captured the
-thread (if they wrote, a human must look first)."""
+thread (if they wrote, a human must look first; All Mail + Spam since 12-17); contact_rules 2-day / max-3
+across every tool (12-17)."""
 import imaplib, json, os, re, smtplib, sys, time
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
@@ -31,7 +32,12 @@ def guard(t):
             typ, x = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID DATE)])"); h = _em.message_from_bytes(x[0][1])
             out.append(((h["Message-ID"] or "").strip(), _pd(h["Date"])))
         return sorted(out, key=lambda z: z[1])
-    inbound = msgs("INBOX", '(FROM "%s" SINCE 30-Nov-2026)' % t["to"].split("@")[1])
+    # 12-17 Garbo: was INBOX only, so a reply that went to Spam or got archived was missed (we'd answer an OLDER email).
+    # Now All Mail (minus our own) + Spam; business = whole domain, freemail = that exact address (contact_rules.terms).
+    import contact_rules
+    term = contact_rules.terms([t["to"]])[0]
+    inbound = sorted(msgs('"[Gmail]/All Mail"', '(FROM "%s" NOT FROM "%s" SINCE 30-Nov-2026)' % (term, USER))
+                     + msgs('"[Gmail]/Spam"', '(FROM "%s" SINCE 30-Nov-2026)' % term), key=lambda z: z[1])
     outbound = msgs('"[Gmail]/Sent Mail"', '(TO "%s" SINCE 30-Nov-2026)' % t["to"])
     M.logout()
     if inbound:
@@ -41,6 +47,13 @@ def guard(t):
         if outbound and outbound[-1][1] > newest_at: return "ALREADY_SENT (we already answered their %s email)" % newest_at
     elif outbound:
         return "ALREADY_SENT (%d Gmail email(s) to %s since 11-30 and no new email from them)" % (len(outbound), t["to"])
+    # 12-17 Garbo: Zayden's 2-day rule + head's max-3-unanswered, across EVERY tool and thread to this person/company
+    # (head 1216-150527-1f65). Any IMAP trouble = do not send (fail closed).
+    try:
+        why = contact_rules.verdict(contact_rules.history([t["to"]]))
+    except Exception as e:
+        return "CONTACT RULES check failed (%s) - not sending" % (str(e) or type(e).__name__)
+    if why: return "CONTACT RULES: " + why
     return None
 
 
