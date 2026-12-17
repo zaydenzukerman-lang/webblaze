@@ -50,7 +50,51 @@ FILE_SRC = re.compile(r"""src=["'](file:///|[A-Za-z]:[\\/])[^"']*""", re.I)
 TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 GENERIC_TITLE = re.compile(r"^\s*(home|index|untitled|welcome|my site|new page|website|home page|default)\s*$|mysite|just another|index of|wix\.com|weebly", re.I)
 OLD_BUILDER = re.compile(r"FrontPage\.Editor|Microsoft FrontPage|homestead\.com|yola\.com|sitebuilder\.com|GoDaddy Website Builder|Adobe GoLive|Netscape Composer|Dreamweaver MX|<frameset", re.I)
-SPAM_HREF = re.compile(r"""href=["'](https?://[^"'/]*(?:oakley|jersey|pandora|viagra|cialis|casino|replica|rolex|louboutin|(?<![a-z])ugg|nfljerseys|cheapjerseys|payday|poker|betting|slot|essay|porn|xxx)[^"'/]*)""", re.I)
+SPAM_HREF = re.compile(r"""href=["'](https?://[^"'/]*(?:oakley|jersey|pandora|viagra|(?<!spe)cialis|casino|replica|rolex|louboutin|(?<![a-z])ugg|nfljerseys|cheapjerseys|payday|poker|betting|slot|essay|porn|xxx)[^"'/]*)""", re.I)
+
+# 12-15 wb-0 (Garbo): the email says "hidden spam links ... Visitors can't see them", but SPAM_HREF only matched spam WORDS in
+# a link's domain (handymanspecialistinc.com was 'hacked' for linking its own sister site: spe-CIALIS-t). A spam link now
+# counts only when it sits under a hidden element (inline style, a <style> class/id rule, hidden attr, 0-width marquee).
+# Tricks seen live: display:none, 0-width marquee (yapest), clip-path inset(50%) + 1px (appletonchiro), left:10445px fixed.
+# Hiding done in an external .css file is not seen -> no claim (safe direction). Checked on all 10 cached 'hacked' leads: 9 kept.
+_HIDE_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden"
+    r"|(?<![-\w])(?:width|height|max-height|max-width)\s*:\s*0(?:px|em|rem|%)?\s*(?:;|$|!)"
+    r"|font-size\s*:\s*0(?:px)?\s*(?:;|$|!)|opacity\s*:\s*0(?:\.0+)?\s*(?:;|$|!)"
+    r"|(?:left|top|right|text-indent|margin-left)\s*:\s*-\d{3,}|(?:left|top|right|margin-left)\s*:\s*\d{4,}"
+    r"|clip-path\s*:\s*inset\(\s*50%|clip\s*:\s*rect\(\s*0", re.I)
+def _style_hidden(st):
+    return bool(_HIDE_STYLE.search(st or "")) or (re.search(r"(?:width|height)\s*:\s*1px", st or "", re.I) is not None
+                                                 and re.search(r"overflow\s*:\s*hidden", st or "", re.I) is not None)
+def hidden_link_hosts(h):
+    """{host: True if at least one link to it sits under a hidden element} for every <a href> on the page."""
+    from html.parser import HTMLParser
+    cls, ids = set(), set()
+    for css in re.findall(r"(?is)<style\b[^>]*>(.*?)</style>", h or ""):
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if _style_hidden(body):
+                for one in sel.split(","):
+                    m = re.fullmatch(r"\s*(?:[a-z0-9]+)?([.#])([\w-]+)\s*", one, re.I)
+                    if m: (cls if m.group(1) == "." else ids).add(m.group(2).lower())
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+    class P(HTMLParser):
+        def __init__(s): super().__init__(convert_charrefs=True); s.stack, s.links = [], []
+        def handle_starttag(s, t, a):
+            a = {k: (v or "") for k, v in a}; st = a.get("style", "")
+            hid = (_style_hidden(st) or "hidden" in a or bool(set(a.get("class", "").lower().split()) & cls)
+                   or a.get("id", "").lower() in ids or (t == "marquee" and re.search(r"(?:width|height)\s*:\s*0", st, re.I) is not None))
+            if t == "a": s.links.append((a.get("href", ""), hid or any(x for _, x in s.stack)))
+            if t not in VOID: s.stack.append((t, hid))
+        def handle_endtag(s, t):
+            for i in range(len(s.stack) - 1, -1, -1):
+                if s.stack[i][0] == t: del s.stack[i:]; break
+    p = P()
+    try: p.feed(h or ""); p.close()
+    except Exception: pass
+    out = {}
+    for href, hid in p.links:
+        host = urllib.parse.urlparse(href.strip()).netloc.removeprefix("www.").lower()
+        if host: out[host] = out.get(host, False) or hid
+    return out
 VIEWPORT = re.compile(r'<meta\b[^>]*?\bname\s*=\s*\\?["\']?viewport\b', re.I)   # 12-08: any attribute order, unquoted (name=viewport) and JS-escaped (name=\"viewport\") count too
 
 
@@ -265,6 +309,10 @@ def deep_audit(d):
     base = d.removeprefix("www.")    # 12-07: own subdomains are not spam (centralnewjersey.closetsbydesign.com hit 'jersey')
     spam = sorted(h for h in {urllib.parse.urlparse(u).netloc.removeprefix("www.").lower() for u in SPAM_HREF.findall(html_)}
                   if h != base and not h.endswith("." + base))
+    if spam:
+        hid = hidden_link_hosts(html_)
+        if any(not hid.get(h) for h in spam): res["visible_spam_links"] = [h for h in spam if not hid.get(h)][:5]   # no claim for these
+        spam = [h for h in spam if hid.get(h)]
     if spam: P.append(("hacked", 12, "hidden spam links to %s" % ", ".join(spam[:3])))
     m = FILE_SRC.search(html_)
     if m: P.append(("localfile", 7, "image loads from the owner's own computer: %s" % m.group(0)[5:70]))
