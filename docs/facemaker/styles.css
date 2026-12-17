@@ -121,3 +121,8 @@ footer .logo img{width:220px}
 .hero{grid-template-columns:6fr 6fr}
 @media (max-width:900px){.hero{grid-template-columns:1fr}}
 footer .logo img{mix-blend-mode:multiply}
+/* same-shape photo sets: even rows, a leftover photo sits centered (column flow left a 3/3/1 hole) */
+.gallery.even{display:flex;flex-wrap:wrap;justify-content:center;gap:16px}
+.gallery.even .tile{width:calc((100% - 32px)/3);margin:0}
+@media (max-width:1100px){.gallery.even .tile{width:calc((100% - 16px)/2)}}
+@media (max-width:900px){.gallery.even{gap:12px}.gallery.even .tile{width:calc((100% - 12px)/2)}}
