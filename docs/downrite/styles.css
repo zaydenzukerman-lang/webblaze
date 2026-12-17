@@ -64,7 +64,7 @@ select:focus,input:focus,textarea:focus,.btn:focus-visible,a:focus-visible,butto
 .tick li{padding-left:28px;position:relative;font-weight:600;margin-bottom:4px}
 .tick li:before{content:"";position:absolute;left:0;top:.5em;width:14px;height:14px;background:var(--orange);transform:rotate(45deg) scale(.8)}
 .figs img{border-radius:8px;border:1px solid var(--line)}
-.figrow{display:flex;gap:14px;margin-top:14px;flex-wrap:wrap}
+.figrow{display:grid;grid-template-columns:180fr 246fr;gap:14px;margin-top:14px}.figs>img,.figrow img{width:100%;height:auto}
 .grid3{display:grid;gap:18px;margin-top:26px}
 .card{background:#2b211b;border:1px solid #43352b;border-radius:8px;padding:24px}
 .card h3{color:var(--yellow)}
