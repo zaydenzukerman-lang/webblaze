@@ -36,11 +36,12 @@ TOUCHES = [
     {"id": "timur", "date": "2026-11-30", "gmail": True, "lead": "cpa@cpa.inc",
      "orig_mid": "<179458405196.85405.628757722077464687@webblaze.io>",
      "orig_subject": "The offer you asked for — CPA Inc, #17 to top 3"},
-    {"id": "anthony", "date": "2026-12-01", "lead": "info@rocconstructiongrp.com", "replier": "anthony@rocconstructiongrp.com",
-     "inbox": "zukermanzayden@nowwebblaze.com",
-     "text": "Hi Anthony, still want to talk about getting ROC higher on Google Maps? Happy to call you if that's easier."},
-    {"id": "twochicks", "date": "2026-12-01", "lead": "info@twochicksmoving.com", "inbox": "zukerman@hqwebblaze.com",
-     "text": "Still interested in showing up higher on Maps for moving companies? Starting by Thursday gets the first month at $247."},
+    # 2026-11-30 head task 1130-155127: Instantly is closing, so these two now go from zayden@webblaze.io (Gmail), in-thread,
+    # with "This is my direct email, so reply here." added. The Instantly versions are CANCELLED (replaced here).
+    {"id": "anthony", "date": "2026-12-01", "gmail_thread": "anthony", "lead": "anthony@rocconstructiongrp.com",
+     "body_file": "replies/sprint_anthony_gmail.txt"},
+    {"id": "twochicks", "date": "2026-12-01", "gmail_thread": "twochicks", "lead": "info@twochicksmoving.com",
+     "body_file": "replies/sprint_twochicks_gmail.txt"},
 ]
 WINDOW = (9, 0), (12, 0)          # ET: plan says ~9-10am; allow until noon if the Mac woke late
 
@@ -176,6 +177,26 @@ def main():
             log("HOLD %s: %s" % (t["id"], why_late))
             if not dry: tell_head("SPRINT: %s touch to %s missed its 9am-12pm ET window today (Mac asleep/offline?). Holding, not sending late. Want it sent now?" % (t["id"], t["lead"]))
             continue
+        if t.get("gmail_thread"):                       # Gmail in-thread send via gmail_thread_send.py (has its own guards)
+            gts = ["/opt/homebrew/bin/python3", os.path.join(HERE, "gmail_thread_send.py"), t["gmail_thread"], os.path.join(HERE, t["body_file"])]
+            pre = subprocess.run(gts, capture_output=True, text=True, timeout=180); pout = pre.stdout + pre.stderr
+            if "ALREADY_SENT" in pout:
+                st[t["id"]] = {"state": "sent", "mid": "see Gmail Sent", "at": now.isoformat(), "note": "already in Gmail Sent"}; continue
+            if pre.returncode != 0:
+                why = (re.search(r"BLOCKED: (.*)", pout) or re.search(r"(.*)$", pout.strip())).group(1)
+                st[t["id"]] = {"state": "held", "why": why}; log("HOLD %s: %s" % (t["id"], why))
+                if not dry: tell_head("SPRINT HOLD: %s (Gmail) NOT sent: %s. If they wrote, it's yours (don't auto-answer)." % (t["id"], why))
+                continue
+            if dry: print("WOULD SEND (Gmail) %s:\n%s" % (t["id"], pout)); continue
+            r = subprocess.run(gts + ["--send"], capture_output=True, text=True, timeout=180); rout = r.stdout + r.stderr
+            m = re.search(r"SENT (<[^>]+>) \| (.*)", rout)
+            if not m:
+                log("FAILED %s: %s" % (t["id"], rout[-200:])); tell_head("SPRINT: %s Gmail send FAILED: %s" % (t["id"], rout[-200:])); continue
+            mid, note = m.group(1), "Gmail in-thread, " + m.group(2)
+            st[t["id"]] = {"state": "sent", "mid": mid, "at": now.isoformat(), "note": note}; json.dump(st, open(STATE, "w"), indent=1)
+            log("SENT %s to %s | %s | %s" % (t["id"], t["lead"], mid, note)); log_leadstatus(t, mid, note)
+            tell_head("SPRINT SENT: %s to %s at %s ET from zayden@webblaze.io (in-thread), MID %s (%s). Logged in LEAD-STATUS." % (t["id"], t["lead"], now.strftime("%H:%M"), mid, note))
+            continue
         try:
             ok, why = gmail_timur_guard() if t.get("gmail") else instantly_guard(t)
         except Exception as e:
@@ -211,4 +232,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if not ({"--status", "--dry"} & set(sys.argv)):   # 12-10 (head 1210-120319-2a4a): the $247-by-Dec-3 offer expired; never send again
+        sys.exit(0)
     main()
