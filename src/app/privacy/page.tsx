@@ -21,7 +21,7 @@ export default function Privacy() {
 
           <div className="legal-prose">
             <p>
-              This Privacy Policy explains how <strong>WebBlaze</strong> (&ldquo;we,&rdquo;
+              This Privacy Policy explains how <strong>WebBlaze</strong>{" "}(&ldquo;we,&rdquo;
               &ldquo;us,&rdquo; or &ldquo;our&rdquo;) collects, uses, and protects information when
               you visit <strong>webblaze.io</strong> or contact us about our services. We keep this
               simple: we collect only what we need to build your website and reply to you, and we
@@ -67,7 +67,7 @@ export default function Privacy() {
             <h2>Your rights</h2>
             <p>
               You can ask us to access, correct, or delete the personal information we hold about
-              you. Just email <a href="mailto:zayden@webblaze.io">zayden@webblaze.io</a> and
+              you. Just email <a href="mailto:zayden@webblaze.io">zayden@webblaze.io</a>{" "}and
               we&apos;ll take care of it.
             </p>
 

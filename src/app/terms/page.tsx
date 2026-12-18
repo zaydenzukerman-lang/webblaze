@@ -22,7 +22,7 @@ export default function Terms() {
           <div className="legal-prose">
             <p>
               These Terms &amp; Conditions govern your use of <strong>webblaze.io</strong> and the
-              services provided by <strong>WebBlaze</strong> (&ldquo;we,&rdquo; &ldquo;us&rdquo;).
+              services provided by <strong>WebBlaze</strong>{" "}(&ldquo;we,&rdquo; &ldquo;us&rdquo;).
               By working with us, you agree to these terms.
             </p>
 

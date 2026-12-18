@@ -85,7 +85,7 @@ export function Stat({
   }, [inView, value, reduce]);
   return (
     <div ref={ref}>
-      <div className="font-[family-name:var(--font-space-grotesk)] font-bold leading-none tracking-tight text-[clamp(2.4rem,1.6rem+3vw,4rem)]">
+      <div className="font-[family-name:var(--font-head)] font-bold leading-none tracking-tight text-[clamp(2.4rem,1.6rem+3vw,4rem)]">
         {prefix}
         {n}
         {suffix}
@@ -104,7 +104,7 @@ export function Marquee({ items }: { items: string[] }) {
         {row.map((t, i) => (
           <span
             key={i}
-            className="flex items-center gap-10 font-[family-name:var(--font-space-grotesk)] text-lg font-medium text-[var(--on-noir-soft)]"
+            className="flex items-center gap-10 font-[family-name:var(--font-head)] text-lg font-medium text-[var(--on-noir-soft)]"
           >
             {t}
             <span className="text-[var(--flame-2)]">✳</span>
@@ -193,7 +193,7 @@ export function Nav({ onDark = true }: { onDark?: boolean }) {
         <Link href="/" className="flex items-center gap-2.5">
           <Image src="/logo-mark.png" alt="" width={536} height={384} className="h-8 w-auto" priority />
           <span
-            className="font-[family-name:var(--font-space-grotesk)] text-lg font-bold tracking-tight transition-colors"
+            className="font-[family-name:var(--font-head)] text-lg font-bold tracking-tight transition-colors"
             style={{ color: light ? "var(--ink)" : "var(--on-noir)" }}
           >
             WebBlaze
@@ -204,10 +204,10 @@ export function Nav({ onDark = true }: { onDark?: boolean }) {
           style={{ color: light ? "var(--ink-soft)" : "var(--on-noir-soft)" }}
         >
           {[
-            ["Work", "/#work"],
+            ["Services", "/#services"],
+            ["Proof", "/#proof"],
             ["Process", "/#process"],
             ["Pricing", "/#pricing"],
-            ["FAQ", "/#faq"],
           ].map(([t, h]) => (
             <a key={t} href={h} className="transition-colors hover:text-[var(--flame)]">
               {t}
@@ -215,8 +215,8 @@ export function Nav({ onDark = true }: { onDark?: boolean }) {
           ))}
         </nav>
         <Magnetic>
-          <a href="/#contact" className="btn btn-flame !px-6 !py-3 !text-sm">
-            Start a project
+          <a href="/#book" className="btn btn-ink !px-6 !py-3 !text-sm">
+            Book a call
           </a>
         </Magnetic>
       </div>
@@ -233,14 +233,14 @@ export function Footer() {
           <div>
             <div className="flex items-center gap-2.5">
               <Image src="/logo-mark.png" alt="" width={536} height={384} className="h-7 w-auto" />
-              <span className="font-[family-name:var(--font-space-grotesk)] text-lg font-bold">WebBlaze</span>
+              <span className="font-[family-name:var(--font-head)] text-lg font-bold">WebBlaze</span>
             </div>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-[var(--on-noir-soft)]">
               Websites and growth for small businesses. Built first — you only pay when you love it.
             </p>
             <a
               href="mailto:zayden@webblaze.io"
-              className="mt-5 inline-block font-[family-name:var(--font-space-grotesk)] text-sm text-[var(--ember)] hover:text-[var(--flame-2)]"
+              className="mt-5 inline-block font-[family-name:var(--font-head)] text-sm text-[var(--ember)] hover:text-[var(--flame-2)]"
             >
               zayden@webblaze.io
             </a>
@@ -248,10 +248,10 @@ export function Footer() {
           <div>
             <h4 className="eyebrow text-[var(--on-noir-soft)]">Explore</h4>
             <ul className="mt-4 space-y-2.5 text-sm text-[var(--on-noir-soft)]">
-              <li><a href="/#work" className="hover:text-white">Our Work</a></li>
+              <li><a href="/#services" className="hover:text-white">Services</a></li>
+              <li><a href="/#proof" className="hover:text-white">Proof</a></li>
               <li><a href="/#process" className="hover:text-white">Process</a></li>
               <li><a href="/#pricing" className="hover:text-white">Pricing</a></li>
-              <li><a href="/#faq" className="hover:text-white">FAQ</a></li>
             </ul>
           </div>
           <div>
@@ -259,7 +259,7 @@ export function Footer() {
             <ul className="mt-4 space-y-2.5 text-sm text-[var(--on-noir-soft)]">
               <li><Link href="/privacy" className="hover:text-white">Privacy Policy</Link></li>
               <li><Link href="/terms" className="hover:text-white">Terms &amp; Conditions</Link></li>
-              <li><a href="/#contact" className="hover:text-white">Start a project</a></li>
+              <li><a href="/#book" className="hover:text-white">Book a call</a></li>
             </ul>
           </div>
         </div>
