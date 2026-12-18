@@ -842,7 +842,32 @@ def email_gate(addr, L=None, first_touch=True, track="site"):
     if track == "site" and ROLE_LOCAL.fullmatch(loc) and dom not in _FREE_ALL:
         bad = sorted({p[0] for p in L.get("problems") or []} & NEGLECT) or (["parked"] if site_parked(L) else [])
         if bad: return "role inbox on a neglected site (%s): 44-59%% bounced" % ",".join(bad)
-    return ""
+    why = mx_first_send(dom)
+    if why: mx_skip_log(a, ld or dom, why)
+    return why
+# head 1218-151316-3201 (option A): before any FIRST send, skip a lead whose MX is the bare domain (web host / cPanel
+# box: 4 of 7 bounced on 273 sent, netsurancefl + roofing-masters + valuemax + taxez) or whose MX hosts all refuse port 25.
+# Leads are plentiful, a bounce risks the sender -> a few good leads lost is OK. Every skip -> sequence/mx_gate_skips.json.
+MX_SKIP_LOG = os.path.join(DIR, "mx_gate_skips.json")   # {address: {domain, reason, first, last, n}}
+_P25 = {}
+def mx_first_send(dom):
+    if dom in _P25: return _P25[dom]
+    import dns.resolver, dns.exception, socket
+    try: hosts = [str(r.exchange).strip(".").lower() for r in sorted(dns.resolver.resolve(dom, "MX", lifetime=8), key=lambda r: r.preference)]
+    except dns.exception.DNSException: return ""            # mx_hosts_ok() already ruled on missing / failed MX
+    hosts = [h for h in hosts if h]
+    if not hosts: return ""
+    if all(h in (dom, "www." + dom) for h in hosts): why = "MX is the bare domain (%s): web host, not a mail service" % hosts[0]
+    else:
+        why = "no MX host accepts port 25 (%s), retry next run" % ",".join(hosts[:2])
+        for h in hosts[:2]:
+            try: socket.create_connection((h, 25), timeout=6).close(); why = ""; break
+            except OSError: pass
+    if not why.endswith("retry next run"): _P25[dom] = why
+    return why
+def mx_skip_log(addr, domain, why):
+    g = jload(MX_SKIP_LOG, {}); e = g.get(addr) or dict(domain=domain, first=now(), n=0)
+    e.update(reason=why, last=now(), n=e.get("n", 0) + 1); g[addr] = e; jsave(MX_SKIP_LOG, g)
 def gate_log(addr, why, domain):
     g = jload(GATE_LOG, {}); g[(addr or "").strip().lower()] = dict(reason=why, domain=domain, at=now()); jsave(GATE_LOG, g)
 
