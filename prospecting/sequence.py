@@ -1247,6 +1247,12 @@ def check(db=None, save=True):
                     x["status"] = "booked"; x["notes"] = "booked: " + subj[:70]; events.append(("booked", x, subj)); break
             if is_bounce and (irt in mids or True):
                 t = body_text(fetch_full(box, u)).lower()
+                # 12-18 (Garbo): a DELAY notice ("Delivery Status Notification (Delay)", 4.x.x, "will retry for N hours") is NOT a
+                # bounce: netsurancefl's would have marked it bounced + tripped the day-rule auto-pause. If Gmail gives up it sends
+                # a separate (Failure) notice, which still counts here.
+                if (re.search(r"\bdelay(ed)?\b", subj, re.I) or re.search(r"delivery incomplete|will retry|action: delayed", t)) \
+                        and not re.search(r"action: failed|failed permanently|wasn't delivered|could not be delivered", t):
+                    continue
                 if x["to"].lower() in t and x["status"] != "bounced":
                     events.append(("bounce", x, x["to"] + ("" if box == "INBOX" or box.endswith("All Mail") else " [found in %s]" % box)))
                     # 6917: no more resend-to-fallback after a bounce (the 10-11/11 resends bounced again); the bounce is kept
