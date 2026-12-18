@@ -792,6 +792,13 @@ def mx_hosts_ok(dom):
                     try: dns.resolver.resolve(h, "AAAA", lifetime=8); break
                     except dns.exception.DNSException: continue
             else: why = "MX host does not resolve (%s)" % hosts[0]          # svfloor 11-30: MX set, host dead -> 4.4.3 bounce
+            # 12-18 Hermes (head d134): MX = the domain itself (netsurancefl.com -> WP Engine web IPs) usually means a web
+            # host with no mail server. Only then, try port 25; closed -> a DNS-style retry, so gate_retry gives it
+            # GATE_RETRY_DAYS send days before it is held (a real self-hosted server with a blip gets a second look).
+            if not why and all(h.lower() in (dom.lower(), "www." + dom.lower()) for h in hosts):
+                import socket
+                try: socket.create_connection((hosts[0], 25), timeout=6).close()
+                except OSError: why = "MX is the website host itself, port 25 closed (%s), retry next run" % hosts[0]
     except dns.resolver.NXDOMAIN: why = "domain does not exist"
     except dns.resolver.NoAnswer: why = "no MX record"
     except dns.exception.DNSException as e: why = "MX lookup failed (%s), retry next run" % type(e).__name__
