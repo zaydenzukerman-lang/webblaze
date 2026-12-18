@@ -231,3 +231,10 @@ body{font-size:16px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:700px){.stats ul{grid-template-columns:1fr}}
+/* even rows: a leftover photo/card sits centered instead of leaving a hole on the right (visual pass 12-18) */
+.gal-r{justify-content:center}
+.pgrid{display:flex;flex-wrap:wrap;justify-content:center}
+.pgrid>.pc{width:calc((100% - 40px)/3)}
+.svc-grid.one>:last-child:nth-child(odd){grid-column:1/-1}
+@media(max-width:1000px){.pgrid>.pc{width:calc((100% - 20px)/2)}}
+@media(max-width:700px){.pgrid>.pc{width:100%}}
