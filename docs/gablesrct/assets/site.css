@@ -73,8 +73,7 @@ figure{margin:0}
 .big{font-family:var(--slab);font-size:clamp(1.3rem,2.2vw,1.75rem);line-height:1.4;color:var(--navy);font-weight:500;margin-bottom:1em}
 /* cards */
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:34px}
-.card{background:#fff;border:1px solid var(--line);border-top:4px solid var(--blue);padding:28px 26px 26px;display:flex;flex-direction:column;border-radius:0 0 4px 4px}
-.card .n{font:700 .95rem var(--slab);color:var(--blue-d);margin-bottom:10px}
+.card{background:#fff;border:1px solid var(--line);padding:28px 26px 26px;display:flex;flex-direction:column;border-radius:4px}
 .card h3{margin-bottom:.6em}
 .card p{font-size:15.5px;color:#444}
 .card .more{margin-top:auto;font-weight:700;text-decoration:none}
@@ -143,7 +142,7 @@ details.qa .a p{margin:0}
 .doc .cred li::before{content:"";position:absolute;left:0;top:.62em;width:10px;height:10px;background:var(--blue);border-radius:50%}
 /* tech */
 .terms{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-.term{border-top:4px solid var(--blue);background:#fff;padding:24px 22px;border-radius:0 0 4px 4px;border:1px solid var(--line);border-top:4px solid var(--blue)}
+.term{background:#fff;padding:24px 22px;border-radius:4px;border:1px solid var(--line)}
 .term h3{font-size:1.15rem}
 .term p{font-size:15.5px;margin:0}
 .eq{list-style:none;margin:0;padding:0;counter-reset:e}
