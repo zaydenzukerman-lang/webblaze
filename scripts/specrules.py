@@ -42,11 +42,12 @@ def main(argv):
     missing = changed = skipped = ok = 0
     for slug in slugs:
         want = block(slug)
+        if not any(os.path.isdir(os.path.join(ROOT, t, slug)) for t in ("docs", "public")):
+            print(f"{slug}: no docs/ or public/ folder"); missing += 1; continue
         for tree in ("docs", "public"):
             d = os.path.join(ROOT, tree, slug)
             if not os.path.isdir(d):
-                if tree == "docs": print(f"{slug}: no docs/{slug}/"); missing += 1
-                continue
+                continue  # builders work in public/ first; docs/ gets the block when public/ is copied
             for f in sorted(glob.glob(os.path.join(d, "**", "*.html"), recursive=True)):
                 s = open(f, encoding="utf-8").read()
                 if 'http-equiv="refresh"' in s.lower() or "</body>" not in s:
@@ -64,7 +65,7 @@ def main(argv):
                 open(f, "w", encoding="utf-8").write(s2)
                 changed += 1
     print(f"{len(slugs)} preview(s): {ok} already ok, {changed} updated, {skipped} skipped (stub/no body), {missing} missing")
-    return 1 if (check and missing) else 0
+    return 1 if missing else 0  # non-check: missing = a slug with no folder (typo)
 
 
 if __name__ == "__main__":
