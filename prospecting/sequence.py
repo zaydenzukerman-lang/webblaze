@@ -920,7 +920,7 @@ def queue(limit):
         if ok_: used_owner.add(ok_)
         if len(added) >= limit: break
     # SEO track: good websites that aren't in Google Maps' top 3 (seo/leads.json from seofinder.py)
-    seo_room = max(0, caps()[1] - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))
+    seo_room = max(0, caps()[1] + SEO_SPARE - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))   # Hermes wb-7 12-17: +1 spare so a send-day rank drop is backfilled
     seo_pool = jload(os.path.join(HERE, "seo", "leads.json"), [])
     seo_pool = sorted(seo_pool, key=lambda L: pool_strength(L) is None)   # head 9091: review-strong leads first (stable: old order within each group)
     for L in seo_pool:
@@ -973,6 +973,7 @@ def queue(limit):
     jsave(DB, db); log("queued %d (auto-approved)" % len(added)); build_approve(db)
 
 
+SEO_SPARE = 1        # Hermes wb-7 12-17: 1 extra approved SEO lead; only sends if a same-day rank re-pull drops one of the SEO_SHARE picks (seo0 is still capped at seo_share)
 RECHECK_MAX = 8      # live Maps re-pulls per run (each is one headless browser search, ~30-60s)
 RECHECK_TRIES = 3    # a lead whose re-pull fails this many runs is dropped (status 'skipped'); network/browser errors don't count (12-11)
 
