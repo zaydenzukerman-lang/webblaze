@@ -35,15 +35,20 @@ def check(root):
     if not os.path.isdir(root) or not any(f.endswith('.html') for _,_,fs in os.walk(root) for f in fs):
         print(f'== {slug}: FAIL no such preview folder (or no .html pages) at {root} - check the slug in previews.json'); return False
     pages=[os.path.join(d,f) for d,_,fs in os.walk(root) for f in fs if f.endswith('.html')]
-    slots=collections.defaultdict(list); titles=collections.defaultdict(list); used=set()
+    slots=collections.defaultdict(list); titles=collections.defaultdict(list); descs=collections.defaultdict(list); used=set()
     for fp in sorted(pages):
         rel=os.path.relpath(fp,root); t=open(fp,errors='ignore').read()
         body=re.sub(r'<script[^>]*>.*?</script>','',t,flags=re.S)
         if not re.search(r'<meta[^>]+name=["\']robots["\'][^>]+noindex',t,re.I): fails.append(f'{rel}: NO noindex')
         m=re.search(r'<title>(.*?)</title>',t,re.S)
         if not m or not m.group(1).strip(): fails.append(f'{rel}: no <title>')
-        else: titles[html.unescape(m.group(1).strip())].append(rel)
+        else:
+            tt=html.unescape(m.group(1).strip()); titles[tt].append(rel)
+            # 12-19: Google cuts titles at ~60-65 chars; the HOME title must fit whole (name + service + city)
+            if rel=='index.html' and len(tt)>65: warns.append(f'home <title> {len(tt)} chars (>65, Google cuts it): "{tt[:70]}"')
         if not re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'][^"\']{20,}',t,re.I): warns.append(f'{rel}: no/short meta description')
+        dm=re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']{20,})',t,re.I)
+        if dm: descs[html.unescape(dm.group(1).strip())].append(rel)
         for ph in set(x.group(0) for x in PH.finditer(re.sub(r'<[^>]+>',' ',body))): fails.append(f'{rel}: placeholder text "{ph}"')
         # 12-17: copying the client's old footer year onto OUR new site (taxnow kept '(c) 2021' = the exact problem its email named)
         for cm in CY.finditer(html.unescape(re.sub(r'<[^>]+>',' ',body))):
@@ -85,6 +90,8 @@ def check(root):
         else: fails.append(f'IMAGE REUSED "{b}" x{len(s)}: {s[:5]}')
     for tt,ps in titles.items():
         if len(ps)>1: warns.append(f'duplicate <title> "{tt[:60]}" on {ps[:4]}')
+    for dd,ps in descs.items():
+        if len(ps)>1: warns.append(f'duplicate meta description "{dd[:50]}" on {ps[:4]}')
     imgs=[os.path.join(d,f) for d,_,fs in os.walk(root) for f in fs if f.lower().endswith(IMGEXT)]
     for fp in imgs:
         if AI.search(os.path.basename(fp)): fails.append(f'AI-looking filename: {os.path.relpath(fp,root)}')
