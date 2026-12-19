@@ -50,6 +50,7 @@ SITE_SKIP_NICHE = r"attorney|lawyer|law firm|law office|\blegal\b"   # head 12-0
 RESTART_DAY = "2026-12-09"
 HALF_UNTIL = "2026-12-11"         # Wed 12-09, Thu 12-10, Fri 12-11 at half caps; Mon 12-14 back to SITE_CAP/SEO_SHARE/DAILY_CAP
 NO_SEND_DAYS = {"2026-12-24", "2026-12-25", "2026-12-31", "2027-01-01"}   # head 1210-212137-8950: closed-office holidays, send nothing (check() still runs)
+HOLIDAY_WEEK = ("2026-12-22", "2026-12-30")   # head 1219-030651-e480: KEEP sending; first emails sent in this range get tag "holiday-week" so the mid-Jan readout can split them out
 BOUNCE_PAUSE_DAY = 2              # bounces on one send day
 BOUNCE_PAUSE_PCT = 3.0            # rolling-window bounce rate...
 BOUNCE_MIN_SENDS = 30             # ...only once the window has this many sends
@@ -1326,6 +1327,7 @@ def send_one(x, step, smtp, to=None):
     if step == 0 and x.get("kind") != "seo" and not preview_url(x): rec["v"] = ab_variant(x)    # bf26 A/B tag
     if step == 0 and x.get("kind") == "seo" and SEO_OFFER: rec["offer"] = SEO_OFFER                # 1f65: follow-ups match the first email's offer
     if step == 0 and x.get("kind") == "seo" and SEO_OFFER == "fix99": rec["copy"] = "v2-" + (live_strength(x) or "v1open"); rec["live"] = [x.get("live_rating"), x.get("live_reviews")]   # head 9091: readout per copy
+    if step == 0 and HOLIDAY_WEEK[0] <= rec["sent_at"][:10] <= HOLIDAY_WEEK[1]: rec["tag"] = "holiday-week"   # head e480
     return rec
 
 
