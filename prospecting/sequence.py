@@ -281,7 +281,28 @@ def pool_strength(L):
     """Same rule on the stored pool numbers: only used to PREFER strong leads in queue(); the email re-checks live."""
     return review_strength(L.get("rating"), L.get("reviews") if L.get("reviews") is not None else L.get("my_reviews"), L.get("competitors"))
 
-def draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist):
+_COMP_CRED = re.compile(r",\s*(CPAs?|DMD|DDS|D\.?C|M\.?D|DPM|Esq|P\.?L|Co|Attorneys? at Law)\.?\s*$", re.I)
+def _comp_tail(n, q):
+    """Top-3 name for the list: drop a trailing ', CPA'/', DMD'/', Esq.' (like ', P.A.' above), and a ONE-comma keyword/place
+    tail ('Brightway Insurance, Cooper City'). Names with 2+ commas or brackets are left whole (the list switches to ';')."""
+    n = _COMP_CRED.sub("", n)
+    if n.count(",") == 1 and "(" not in n and comp_name_clean.generic(n.split(",")[1], q): n = n.split(",")[0].strip()
+    return n
+
+_SHARED_HOST = re.compile(r"(^|\.)(facebook|instagram|linktr|google|yelp|wixsite|square|business\.site|godaddysites|weebly|squarespace|carrd|sites\.google|tiktok|youtube|x\.com|twitter)\.", re.I)
+def _comp_dedupe(names, domains):
+    """Keep the first name per website domain (blank domain = always kept), so one practice isn't listed 2-3 times.
+    Social/site-builder hosts (instagram.com is the 'website' of 35 pool competitors) never merge: different businesses share them."""
+    out, seen = [], set()
+    for n, d in zip(names, domains + [""] * len(names)):
+        d = (d or "").lower().removeprefix("www.")
+        if _SHARED_HOST.search(d + "."): d = ""
+        if d and d in seen: continue
+        if d: seen.add(d)
+        out.append(n)
+    return out
+
+def draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist, nnames=3):
     who = html.escape(biz) if real else "you"; who_t = biz if real else "you"
     sv = live_strength(L) if step == 0 else None
     if step == 0 and sv:   # head 9091 email 1 v2 (Zayden saw head's wording; only merge fields/grammar/verifiability adjusted)
@@ -294,7 +315,8 @@ def draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist):
                  'If you start my monthly plan within 30 days, the $99 comes off the first month. Want it? Just reply "yes" and I\'ll send the invoice.']
     elif step == 0:   # head 9091: no strength we can verify today -> v1's opening (rank + top 3), v2 body
         subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
-        top = (" The top 3 were %s%s" % (clist, "" if clist.endswith(".") else ".")) if clist else ""
+        lead_in = " The top 3 were " if nnames >= 3 else (" The top 3 spots went to " if nnames == 2 else " The top 3 spots all went to ")   # Hermes wb-3 12-19: one practice can hold 2-3 of the spots
+        top = (lead_in + "%s%s" % (clist, "" if clist.endswith(".") else ".")) if clist else ""
         paras = ['When I searched "%s" on Google Maps, %s came up #%d.%s Most people pick from the first few results.' % (q, who_t, pos, top),
                  "I'm Zayden, a teenager in %s who fixes Google Business Profiles. For $99, one time, I'll fix the things on your profile that are holding it back, and set you up so a happy customer can leave a review in one tap (a link plus a QR card for your counter)." % seo_region(L),
                  "You get before-and-after screenshots, and in 2 weeks I re-run the same search and send you the result, good or bad. If you're not happy with the work, I refund the $99.",
@@ -312,8 +334,11 @@ def draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist):
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
     q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", comp_name_clean.clean(c["name"], q)), flags=re.I) for c in comp_name_clean.real_competitors(L.get("competitors", []))][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A. | 12-19 Cornifer (head 7ce0): drop public listings (wastewater plant, utility, .gov) from the top-3 line
-    clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
-    if seo_offer(L) == "fix99": return draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist)
+    comps = [_comp_tail(c, q) for c in comps]   # Hermes 12-18/12-19: 'Accountit, CPA' / 'Brightway Insurance, Cooper City' read as extra firms in the list
+    n0 = len(comps); comps = _comp_dedupe(comps, [c.get("domain", "") for c in comp_name_clean.real_competitors(L.get("competitors", []))][:3])   # Hermes wb-3 12-19: same practice 2-3x in the top 3 (Del Toro Insurance x2, Doral Foot & Ankle + its own Dr.) -> name it once
+    sep, last = ("; ", "; and ") if any("," in c for c in comps) else (", ", " and ")   # a name that really has a comma ('Steinger, Greene & Feiner') -> semicolon list
+    clist = sep.join(comps[:-1]) + last + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
+    if seo_offer(L) == "fix99": return draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist, len(comps) if len(comps) < n0 else 3)   # 'spots went to' wording ONLY when names merged; else the old 'The top 3 were'
     if step == 0:
         subject = ("%s, you're #%d on Google Maps" % (first, pos)) if first else (("%s is #%d on Google Maps" % (biz, pos)) if real else "You're #%d on Google Maps" % pos)
         line = 'Your website looks great. But when I searched "%s" on Google Maps, %s came up #%d, below %s%s Most people never scroll past the top 3, so a lot of those customers end up calling them.' % (q, html.escape(biz), pos, html.escape(clist), "" if clist.endswith(".") else ".")   # 12-11 Hermes wb-6: 'Karp Law Firm, P.A..' (684 pool leads end in '.')
