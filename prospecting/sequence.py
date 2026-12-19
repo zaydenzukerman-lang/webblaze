@@ -311,7 +311,7 @@ def draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist):
 
 def draft_seo(L, step, first, hi, biz, real=True):
     """Good website, not in Google Maps' top 3. Pitch = Maps/SEO. Proof = the exact search we ran."""
-    q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", comp_name_clean.clean(c["name"], q)), flags=re.I) for c in L.get("competitors", [])][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A.
+    q, pos = L["query"], L["pos"]; comps = [re.sub(r",\s*(P\.?\s?A|P\.?L\.?L\.?C|L\.?L\.?C|L\.?L\.?P|Inc|Corp)\.*\s*$", "", re.sub(r"\.{2,}$", ".", comp_name_clean.clean(c["name"], q)), flags=re.I) for c in comp_name_clean.real_competitors(L.get("competitors", []))][:3]   # 12-11 Hermes wb-6: Maps names like Robbins, P.A.. -> P.A. | 12-19 Cornifer (head 7ce0): drop public listings (wastewater plant, utility, .gov) from the top-3 line
     clist = ", ".join(comps[:-1]) + " and " + comps[-1] if len(comps) > 1 else (comps[0] if comps else "")
     if seo_offer(L) == "fix99": return draft_seo_fix99(L, step, first, hi, biz, real, q, pos, clist)
     if step == 0:

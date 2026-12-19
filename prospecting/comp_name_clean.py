@@ -52,6 +52,42 @@ def clean(name, query=""):
     return re.sub(r"\.{2,}$", ".", n)
 
 
+# 12-13 wb-4: public / government listings Google shows for a trade search are not competitors
+# ('water treatment' -> city utility + wastewater plant, 'mens health clinic' -> Army clinic, 'tax preparation' -> Tax Collector).
+PUBLIC_NAME = re.compile(r"\b(utilities|wastewater|water reclamation|reclamation facility|treatment plant|water plant|tax collector|"
+                         r"county (government|clerk|office)|city of|public works|army|navy|air force|coast guard|veterans affairs|"
+                         r"VA (medical|clinic|hospital)|tricare|health department|department of)\b", re.I)
+
+
+def is_public(c):
+    """True for a government / utility / military listing (competitor dict with name + domain)."""
+    dom = (c.get("domain") or "").lower().split("/")[0]
+    return bool(PUBLIC_NAME.search(c.get("name") or "") or re.search(r"\.(gov|mil)$", dom))
+
+
+def real_competitors(comps):
+    """comps minus public listings; falls back to the full list if that would leave none (never an empty 'below' line)."""
+    keep = [c for c in comps if not is_public(c)]
+    return keep or list(comps)
+
+
+PUBLIC_CASES = [  # (name, domain, want is_public)
+    ("Bonita Springs Utilities, Inc.", "bsu.us", True),
+    ("Bonita Springs East Wastewater Reclamation Facility", "bsu.us", True),
+    ("George T. Lohmeyer Regional Wastewater Treatment Plant", "", True),
+    ("Army Health Clinic SOUTHCOM", "southcomclinic.tricare.mil", True),
+    ("Tax Collector Office Dariel Fernandez", "mdctaxcollector.gov", True),
+    ("Lee County Tax Collector - Bonita Springs", "leetc.com", True),
+    ("Kinetico Water Systems of SWFL", "kineticoswfl.com", False),
+    ("Water Treatment Resource", "", False),
+    ("Estero Animal Hospital", "esteroanimalhospital.com", False),
+    ("Emerald Park of Hollywood Assisted Living", "", False),
+    ("Park Family & Cosmetic Dentist", "", False),
+    ("Florida Men's Health Center", "", False),
+    ("Certain Homes", "certainhomes.us", False),
+    ("Navy Federal Credit Union", "navyfederal.org", True),   # not a trade competitor either
+]
+
 CASES = [
     ("Dentist Palm Beach Gardens | Steven Weiss DDS", "dentist Palm Beach Gardens, FL", "Steven Weiss DDS"),
     ("Business Lawyer Miami - Cueto Law Group", "business attorney Miami, FL", "Cueto Law Group"),
@@ -89,7 +125,12 @@ def selftest():
     for raw, q, want in CASES:
         got = clean(raw, q)
         if got != want: bad += 1; print("FAIL %r -> %r (want %r)" % (raw, got, want))
-    print("selftest %d/%d PASS" % (len(CASES) - bad, len(CASES)))
+    for n, d, want in PUBLIC_CASES:
+        if is_public(dict(name=n, domain=d)) != want: bad += 1; print("FAIL is_public %r -> %r" % (n, not want))
+    allpub = [dict(name="Army Health Clinic", domain="x.mil")]
+    if real_competitors(allpub) != allpub or len(real_competitors([allpub[0], dict(name="Acme Plumbing")])) != 1: bad += 1; print("FAIL real_competitors")
+    n = len(CASES) + len(PUBLIC_CASES) + 1
+    print("selftest %d/%d PASS" % (n - bad, n))
     return bad == 0
 
 
