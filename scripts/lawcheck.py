@@ -46,6 +46,9 @@ def check(root):
             tt=html.unescape(m.group(1).strip()); titles[tt].append(rel)
             # 12-19: Google cuts titles at ~60-65 chars; the HOME title must fit whole (name + service + city)
             if rel=='index.html' and len(tt)>65: warns.append(f'home <title> {len(tt)} chars (>65, Google cuts it): "{tt[:70]}"')
+        # 12-20: scraped text decoded with the wrong charset shows 'Â ' / 'â€™' / 'Ã©' on the page (overseastax had 45). Fix: replace 'Â\xa0'->'\xa0', 'Â '->' ', or re-fetch as utf-8.
+        mj=re.findall(r'Â|â€|Ã[©±¡³­¼¶§]|ï»¿',re.sub(r'<style[^>]*>.*?</style>','',body,flags=re.S))
+        if mj: fails.append(f'{rel}: {len(mj)} garbled characters (mojibake, e.g. "{mj[0]}")')
         if not re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'][^"\']{20,}',t,re.I): warns.append(f'{rel}: no/short meta description')
         dm=re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']{20,})',t,re.I)
         if dm: descs[html.unescape(dm.group(1).strip())].append(rel)
