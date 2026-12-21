@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from source_osm import is_chain, is_foreign, is_brand_name, bad_email
 import maps_scrape
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "seo"))
+import chain_rules   # 12-20 930f: known() only (a set lookup, no network)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MASTER = os.path.join(HERE, "leads_maps_master.csv")
@@ -19,18 +21,25 @@ UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML,
 EMAIL_RE = re.compile(r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}')
 
 NICHES = [
- "roofing contractor","plumber","hvac contractor","air conditioning repair","auto repair shop",
+ "roofing contractor","hvac contractor","air conditioning repair","auto repair shop",
  "auto body shop","upholstery shop","welding shop","electrician","landscaping company",
- "pest control","cabinet maker","sign shop","machine shop","locksmith","flooring contractor",
+ "pest control","cabinet maker","sign shop","machine shop","flooring contractor",
  "pool service","garage door repair","appliance repair","tree service","fence company",
- "concrete contractor","painting contractor","tile contractor","glass shop","dry cleaner",
+ "concrete contractor","tile contractor","glass shop",
  "print shop","tax preparation service","bookkeeping service","insurance agency",
  "immigration attorney","family law attorney","dentist","chiropractor","florist",
- "jewelry store","pet grooming","catering service","towing service","pressure washing",
+ "jewelry store","pet grooming","catering service","pressure washing",
  "handyman service","window installation","irrigation contractor","paving contractor",
- "cleaning service","moving company","auto glass","marble and granite","awning company","screen enclosure",
+ "cleaning service","moving company","auto glass","marble and granite","screen enclosure",
  # head 1208-125136-595b: niches that already got replies (CPA/tax, health insurance). Appended, never inserted: see prog_save.
  "cpa firm","accounting firm","health insurance agency",
+ # 2026-12-20 Cornifer (head 1220-183300-930f): DROPPED 6 dead niches. 12-16..12-19 (11,579 logged searches) new leads per
+ # 100 searches: towing 0.5, dry cleaner 0.8, plumber 1.0, awning 1.0, locksmith 1.9, painting 2.3 (vs glass shop 27).
+ # ADDED 6 South FL high-ticket trades. Picked from seofinder's cached Maps searches (seo/maps_cache.json, 32 towns each):
+ # most domains NOT yet in maps_seen.txt, chain/franchise share <=1% by chain_rules, leadfinder tier 4 (except marine).
+ # Their national franchises (Re-Bath, Bath Fitter, Kitchen Tune-Up, Kitchen Solvers, Tesla, Sunrun) are on chain_rules.KNOWN.
+ # Rejected: mold / water damage / foundation repair (ServPro + PuroClean + rank-and-rent lead-gen sites dominate).
+ "general contractor","kitchen remodeling","bathroom remodeling","solar installer","pool builder","marine construction",
 ]
 def _load_cities():
     f = os.path.join(HERE, "miami-cities.txt")
@@ -116,14 +125,14 @@ class Watchdog(threading.Thread):
     def __init__(self):
         super().__init__(daemon=True); self.lk = threading.Lock(); self.deadline = None; self.what = ""; self.resume = None
     def arm(self, secs, what, resume_idx):
-        with self.lk: self.deadline = time.time() + secs; self.what = what; self.resume = resume_idx
+        with self.lk: self.deadline = time.monotonic() + secs; self.what = what; self.resume = resume_idx   # monotonic: Mac sleep must not count (head 1219-d639)
     def disarm(self):
         with self.lk: self.deadline = None
     def run(self):
         while True:
             time.sleep(2)
             with self.lk: dl, what, resume = self.deadline, self.what, self.resume
-            if dl and time.time() > dl:
+            if dl and time.monotonic() > dl:
                 try:
                     log("  !! WATCHDOG: '%s' blew its hard limit; killing browser children, exiting 3 for a launchd restart" % what)
                     if resume is not None: prog_save(resume)   # skip the stuck search on restart
@@ -138,6 +147,35 @@ def guard_wait(now=None):
     m = t.tm_hour * 60 + t.tm_min
     a, b = GUARD_FROM[0] * 60 + GUARD_FROM[1], GUARD_TO[0] * 60 + GUARD_TO[1]
     return (b - m) * 60 - t.tm_sec if a <= m < b else 0
+
+# ---- SEO-REFILL PAUSE (12-20 Cornifer, head 1220-183300-930f) ----------------------------------------------------------
+# seo_refill.py (daily launchd job com.webblaze.seorefill) runs seofinder.py, a second Google Maps scraper. So two scrapers
+# never share the IP at once, it writes .seofinder.lock (its pid) and we pause before our next Maps search until the lock is
+# gone. We write .leadgen_paused while paused so seo_refill.py knows our in-flight search is finished. A dead pid = stale
+# lock = ignored. Pause capped at SEO_PAUSE_MAX on time.monotonic() (Mac sleep doesn't count), then we resume regardless.
+SEO_LOCK = os.path.join(HERE, ".seofinder.lock")
+SEO_ACK = os.path.join(HERE, ".leadgen_paused")
+SEO_PAUSE_MAX = int(os.environ.get("LEADGEN_SEO_PAUSE_MAX", str(150 * 60)))
+
+def seo_lock_pid():
+    try: pid = int(io.open(SEO_LOCK).read().split()[0])
+    except Exception: return None
+    try: os.kill(pid, 0); return pid
+    except ProcessLookupError: return None
+    except PermissionError: return pid
+
+def seo_pause():
+    pid = seo_lock_pid()
+    if not pid: return
+    t0 = time.monotonic(); log("  seo refill running (pid %d): Maps paused so two scrapers never share the IP" % pid)
+    try:
+        io.open(SEO_ACK, "w").write("%d\n" % os.getpid())
+        while seo_lock_pid() and time.monotonic() - t0 < SEO_PAUSE_MAX:
+            time.sleep(15)
+    finally:
+        try: os.remove(SEO_ACK)
+        except Exception: pass
+    log("  seo refill %s after %d min; Maps resumes" % ("still running (pause cap hit)" if seo_lock_pid() else "done", (time.monotonic() - t0) // 60))
 
 def scrape_safe(q, dog, idx):
     """One Maps search under the watchdog. Returns (domains, browser_died)."""
@@ -204,7 +242,7 @@ def save_results(niche, city, q, doms, dog, resume, seen):
     fresh = []
     for d in doms:
         if d in seen: continue
-        if is_chain(d) or is_foreign(d) or is_brand_name(d): continue
+        if is_chain(d) or is_foreign(d) or is_brand_name(d) or chain_rules.known(d): continue
         seen.add(d)
         with io.open(SEENF, "a", encoding="utf-8") as f: f.write(d + "\n")
         fresh.append(d)
@@ -232,6 +270,7 @@ def handle(niche, city, dog, resume, seen):
     w = guard_wait()
     if w > 0:
         log("  weekday guard: Maps re-pull window, sleeping %ds until 10:00" % w); time.sleep(w)
+    seo_pause()
     q = "%s %s" % (niche, city)
     doms, died = scrape_safe(q, dog, resume - 1)
     if died: return
@@ -265,6 +304,7 @@ def main():
             w = guard_wait()
             if w > 0:
                 log("  weekday guard: Maps re-pull window, sleeping %ds until 10:00" % w); time.sleep(w)
+            seo_pause()
             q = "%s %s" % (niche, city)
             doms, died = scrape_safe(q, dog, idx)
             if died:
