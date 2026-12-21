@@ -59,13 +59,13 @@ BOUNCE_MIN_SENDS = 30             # ...only once the window has this many sends
 BOUNCE_WINDOW_DAYS = 7
 PAUSE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "PAUSED")
 SENT_DAY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "last_send_day")   # 12-21: one send run per Miami day
-SEND_WINDOW = ((9, 30), (11, 0))   # 12-21 head 2e88: send only Mon-Fri 9:30-11:00 Miami time. launchd fires every 30 min; this gate decides.
+SEND_WINDOW = ((9, 30), (12, 0))   # 12-21 head 2e88 + 0320 (widened to 12:00: Mac sleeps on battery while he travels): send only Mon-Fri 9:30-12:00 Miami time. launchd fires every 30 min; this gate decides.
 def send_gate(n=None):
     """None = OK to send now; else the reason to skip. Miami clock (TZ pinned above). A window missed (Mac asleep) = no send that day;
     due dates are >= checks, so the next send day picks the missed emails up, oldest first, under the normal caps."""
     n = n or datetime.now()
     if n.weekday() >= 5: return "weekend (%s)" % n.strftime("%a %Y-%m-%d %H:%M ET")
-    if not (SEND_WINDOW[0] <= (n.hour, n.minute) < SEND_WINDOW[1]): return "outside 9:30-11:00 ET (%s)" % n.strftime("%a %Y-%m-%d %H:%M ET")
+    if not (SEND_WINDOW[0] <= (n.hour, n.minute) < SEND_WINDOW[1]): return "outside %d:%02d-%d:%02d ET (%s)" % (SEND_WINDOW[0] + SEND_WINDOW[1] + (n.strftime("%a %Y-%m-%d %H:%M ET"),))
     last = open(SENT_DAY_FILE).read().strip() if os.path.exists(SENT_DAY_FILE) else ""
     if last == n.strftime("%Y-%m-%d"): return "already ran a send today (%s)" % last
     return None
