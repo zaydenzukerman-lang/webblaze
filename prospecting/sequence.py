@@ -12,6 +12,8 @@ Personal-email sequencer: owner-named, problem-proven emails from zayden@webblaz
 Rules baked in: DAILY_CAP sends/day, 20s between sends, every email has an opt-out line, nothing is claimed that LeadFinder didn't verify.
 """
 import argparse, email, html, imaplib, json, os, re, smtplib, subprocess, sys, time
+os.environ["TZ"] = "America/New_York"; time.tzset()   # 12-21 Garbo (head 1221-213151-2e88): the Mac follows Zayden's location (Europe/Berlin 12-21).
+# Every clock read below (today, NO_SEND_DAYS, due dates, FU_MIN_GAP, bounce windows, sent_at stamps) is Miami time, whatever the Mac says.
 import comp_name_clean   # 12-13 Cornifer: tidy keyword-stuffed Maps competitor names for the step-0 line
 import socket; socket.setdefaulttimeout(90)  # 2026-11-02: an IMAP read hung 3 days after the Mac slept mid-connection; never block forever
 from datetime import datetime, timedelta
@@ -56,6 +58,17 @@ BOUNCE_PAUSE_PCT = 3.0            # rolling-window bounce rate...
 BOUNCE_MIN_SENDS = 30             # ...only once the window has this many sends
 BOUNCE_WINDOW_DAYS = 7
 PAUSE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "PAUSED")
+SENT_DAY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "last_send_day")   # 12-21: one send run per Miami day
+SEND_WINDOW = ((9, 30), (11, 0))   # 12-21 head 2e88: send only Mon-Fri 9:30-11:00 Miami time. launchd fires every 30 min; this gate decides.
+def send_gate(n=None):
+    """None = OK to send now; else the reason to skip. Miami clock (TZ pinned above). A window missed (Mac asleep) = no send that day;
+    due dates are >= checks, so the next send day picks the missed emails up, oldest first, under the normal caps."""
+    n = n or datetime.now()
+    if n.weekday() >= 5: return "weekend (%s)" % n.strftime("%a %Y-%m-%d %H:%M ET")
+    if not (SEND_WINDOW[0] <= (n.hour, n.minute) < SEND_WINDOW[1]): return "outside 9:30-11:00 ET (%s)" % n.strftime("%a %Y-%m-%d %H:%M ET")
+    last = open(SENT_DAY_FILE).read().strip() if os.path.exists(SENT_DAY_FILE) else ""
+    if last == n.strftime("%Y-%m-%d"): return "already ran a send today (%s)" % last
+    return None
 PAUSE_LOG = os.path.join(os.path.dirname(PAUSE_FILE), "pause_log.json")
 def caps(day=None):
     """(site_cap, seo_share, daily_cap, cap_followups) for `day` (YYYY-MM-DD, default today)."""
@@ -1476,7 +1489,9 @@ def contact_guard(due, db, dry=False):
     return keep
 
 
-def send(dry):
+def send(dry, any_time=False):
+    why = None if any_time else send_gate()
+    if why: print("[%s ET] send skipped: %s" % (time.strftime("%Y-%m-%d %H:%M"), why)); return   # stdout = cron log only, no sequence.log noise
     if os.path.exists(PAUSE_FILE):
         log("PAUSED (%s) -> nothing sent" % open(PAUSE_FILE).read().splitlines()[1:2]); print(open(PAUSE_FILE).read()); return
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
@@ -1584,6 +1599,7 @@ def send(dry):
             jsave(DB, db); time.sleep(20)
         except Exception as e: log("SEND FAILED %s: %s" % (x["to"], e))
     if smtp: smtp.quit()
+    open(SENT_DAY_FILE, "w").write(today + "\n")   # 12-21: later fires today skip (a crash before here = the next fire retries; caps stop doubles)
 
 
 def status():
@@ -1613,13 +1629,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("queue").add_argument("--limit", type=int, default=10)
     sub.add_parser("approve").add_argument("--skip", default="")
-    sub.add_parser("send").add_argument("--dry-run", action="store_true")
+    sp = sub.add_parser("send"); sp.add_argument("--dry-run", action="store_true"); sp.add_argument("--any-time", action="store_true", help="skip the 9:30-11:00 ET / once-a-day gate (manual dry runs)")
     sub.add_parser("check"); sub.add_parser("status"); sub.add_parser("test").add_argument("email")
     a = ap.parse_args()
     if getattr(a, "dry_run", False): os.environ["SEO_CACHE_READONLY"] = "1"   # 12-09 (head ee3e): dry run writes no seo/ caches
     if a.cmd == "queue": queue(a.limit)
     elif a.cmd == "approve": approve({s.strip().lower() for s in a.skip.split(",") if s.strip()})
-    elif a.cmd == "send": send(a.dry_run)
+    elif a.cmd == "send": send(a.dry_run, a.any_time)
     elif a.cmd == "check": check()
     elif a.cmd == "status": status()
     elif a.cmd == "test":
