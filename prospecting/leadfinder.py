@@ -601,6 +601,32 @@ def touched(ch, domain, *emails):
     return (when or "?", replied) if (when or replied) else None
 
 
+# Head 1222-200153-4117 (Hermes): the desk held leads the sender will never email (12-22: 33 of 80 Instantly-contacted,
+# 9 failing the email gate), so Sindri found 2 buildable of 80. These two checks now run BEFORE the --limit cut, with the
+# sender's OWN functions (sequence.instantly_hit / pick_to / bad_email / email_gate, same order as scripts/nextq.py), so no
+# gate is changed or loosened. Pinned previews and REPLIED leads are exempt (unchanged behaviour). A DNS answer ending
+# 'retry next run' never drops a lead (12-11 lesson). The sender's mx_gate_skips.json log is not written from here.
+def desk_gate_why(L):
+    """'' = the sender could email this lead (or the check can't tell yet); else why it can't."""
+    import sequence as sq
+    o = L.get("owner") or {}; to, fb = sq.pick_to(o, L)
+    hit = sq.instantly_hit(L["domain"], to, fb, L.get("email"), o.get("best_email"))
+    if hit: return "instantly: " + hit
+    if not to: return ""                          # no usable address: not part of this rule, unchanged
+    keep_log, sq.mx_skip_log = sq.mx_skip_log, (lambda *a, **k: None)
+    try:
+        if fb and (sq.bad_email(L, fb) or sq.email_gate(fb, L)): fb = ""
+        why = sq.bad_email(L, to) or sq.email_gate(to, L)
+    finally: sq.mx_skip_log = keep_log
+    if why and not fb and not why.endswith("retry next run"): return "email gate: " + why
+    return ""
+
+
+def pick_to_safe(o, L):
+    import sequence as sq
+    return sq.pick_to(o or {}, L)
+
+
 def verify_site_leads(final, limit, pinned, save=True):
     """Head 12-08 (1208-104945-5647): a hand check failed 22 of 35 SITE leads (wrong state/region, 'slow' = one cold hit,
     'broken images' fine in a browser). Walk the ranked list best-first through site_verify (one headless Chromium,
@@ -613,7 +639,12 @@ def verify_site_leads(final, limit, pinned, save=True):
             if len(kept) >= limit and L["domain"] not in pinned: continue
             if L.get("replied"): kept.append(L); continue     # warm lead: on the desk for Zayden's personal touch, never cold-emailed
             r = v.check(L)
-            if r["verdict"] in ("pass", "call"): kept.append(dict(L, problems=r["problems"], verify=r["verdict"]))
+            if r["verdict"] in ("pass", "call"):
+                K = dict(L, problems=r["problems"], verify=r["verdict"])
+                why = "" if L["domain"] in pinned else desk_gate_why(K)   # 4117: email gate on the claims that held up
+                if why:
+                    out["desk gate"] = out.get("desk gate", 0) + 1; log("  desk gate %s: %s" % (L["domain"], why[:110])); continue
+                kept.append(K)
             else:
                 out[r["verdict"]] = out.get(r["verdict"], 0) + 1
                 log("  site_verify %s %s: %s" % (r["verdict"], L["domain"], r["why"][:110]))
@@ -767,6 +798,10 @@ def rank(args, only=None):
         s, parts = score(r, dp, None, False)
         scored.append((s, r, dp, parts))
     scored.sort(key=lambda x: -x[0])
+    from sequence import instantly_hit   # 4117: Instantly-contacted leads (any date) never take a desk or owner-crawl slot
+    ih_out = {x[1]["domain"] for x in scored if x[0] > 0 and x[1]["domain"] not in pinned and not x[1].get("replied") and instantly_hit(x[1]["domain"], x[1].get("email"))}
+    scored = [x for x in scored if x[1]["domain"] not in ih_out]
+    log("desk gate: %d Instantly-contacted leads dropped before the cut" % len(ih_out))
     pick = [x for x in scored if x[0] > 0][: args.limit * (2 if args.owners else 1)]
     pick += [x for x in scored if x[0] > 0 and x[1]["domain"] in pinned and x not in pick]   # OK'd previews ride past the cut
     owners = find_owners([x[1] for x in pick]) if args.owners and pick else {}
@@ -788,9 +823,14 @@ def rank(args, only=None):
             if hit: r = dict(r, replied=True, last_touch=hit[0])
             r = {**r, "years": o.get("years") or r.get("years")}
             s, parts = score(r, dp, o, False)
-        final.append(dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o))
+        F = dict(r, score=s, parts=parts, problems=dp.get("problems", []), title=dp.get("title", ""), owner=o)
+        if r["domain"] not in pinned and not r.get("replied"):   # 4117: owner address already in Instantly -> off before the cut
+            ih = instantly_hit(r["domain"], *pick_to_safe(o, F), r.get("email"), (o or {}).get("best_email"))
+            if ih: log("  desk gate %s: instantly: %s" % (r["domain"], ih)); continue
+        final.append(F)
     final.sort(key=lambda x: -x["score"])
     if not DRY or getattr(args, "verify", False): final = verify_site_leads(final, args.limit, pinned, save=not DRY)   # head 12-08 (1208-104945-5647)
+    else: final = [L for L in final if L["domain"] in pinned or L.get("replied") or not desk_gate_why(L)]   # 4117 (unverified dry run)
     final = final[: args.limit] + [L for L in final[args.limit:] if L["domain"] in pinned]   # pinned previews survive the --limit cut
     for L in final:
         if L["domain"] in pinned: L["preview_ok"] = True
