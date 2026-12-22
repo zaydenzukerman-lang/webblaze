@@ -67,8 +67,19 @@ def send_gate(n=None):
     if n.weekday() >= 5: return "weekend (%s)" % n.strftime("%a %Y-%m-%d %H:%M ET")
     if not (SEND_WINDOW[0] <= (n.hour, n.minute) < SEND_WINDOW[1]): return "outside %d:%02d-%d:%02d ET (%s)" % (SEND_WINDOW[0] + SEND_WINDOW[1] + (n.strftime("%a %Y-%m-%d %H:%M ET"),))
     last = (open(SENT_DAY_FILE).read().split("\n", 1)[0].strip() if os.path.exists(SENT_DAY_FILE) else "")   # line 1 = day; line 2 = who wrote it
-    if last == n.strftime("%Y-%m-%d"): return "already ran a send today (%s)" % last
+    if last == n.strftime("%Y-%m-%d"):
+        why = marker_untrusted(last)
+        if not why: return "already ran a send today (%s)" % last
+        log("DAY MARKER IGNORED (%s) -> sending" % why)          # head 1222-145031-31a5: a stray sim-written marker never skips a real send day
     return None
+def marker_untrusted(day):
+    """'' = trust the marker. Else why not: the file's own mtime (Miami time) must fall on `day`, a weekday, at or after the
+    window opens (a real run writes it when it finishes, so up to ~15 min past 12:00 is normal)."""
+    m = _rdt.datetime.fromtimestamp(os.stat(SENT_DAY_FILE).st_mtime, _RZ("America/New_York"))
+    if m.strftime("%Y-%m-%d") != day: return "says %s but written %s ET" % (day, m.strftime("%a %Y-%m-%d %H:%M"))
+    if m.weekday() >= 5: return "written on a weekend (%s)" % m.strftime("%a %H:%M")
+    if not (SEND_WINDOW[0] <= (m.hour, m.minute) < (SEND_WINDOW[1][0] + 1, SEND_WINDOW[1][1])): return "written %s ET, outside the send window" % m.strftime("%H:%M")
+    return ""
 import datetime as _rdt, tempfile as _rtmp   # private aliases: sims patch sequence.datetime / sequence.time, not these
 from zoneinfo import ZoneInfo as _RZ
 def real_miami_now():
