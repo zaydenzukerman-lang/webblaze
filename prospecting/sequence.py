@@ -66,9 +66,31 @@ def send_gate(n=None):
     n = n or datetime.now()
     if n.weekday() >= 5: return "weekend (%s)" % n.strftime("%a %Y-%m-%d %H:%M ET")
     if not (SEND_WINDOW[0] <= (n.hour, n.minute) < SEND_WINDOW[1]): return "outside %d:%02d-%d:%02d ET (%s)" % (SEND_WINDOW[0] + SEND_WINDOW[1] + (n.strftime("%a %Y-%m-%d %H:%M ET"),))
-    last = open(SENT_DAY_FILE).read().strip() if os.path.exists(SENT_DAY_FILE) else ""
+    last = (open(SENT_DAY_FILE).read().split("\n", 1)[0].strip() if os.path.exists(SENT_DAY_FILE) else "")   # line 1 = day; line 2 = who wrote it
     if last == n.strftime("%Y-%m-%d"): return "already ran a send today (%s)" % last
     return None
+import datetime as _rdt, tempfile as _rtmp   # private aliases: sims patch sequence.datetime / sequence.time, not these
+from zoneinfo import ZoneInfo as _RZ
+def real_miami_now():
+    """12-22 Garbo (Mimir 1222-144840-8153): wall clock from the KERNEL (mtime of a fresh temp file), not time.time()/
+    datetime.now(), which replays fake. A Hermes replay faked Tue 09:30 on Mon 18:08 ET and wrote '2026-12-22' into the
+    real marker, so Tue's real send would have skipped."""
+    fd, p = _rtmp.mkstemp(prefix="seq_clock_"); os.close(fd)
+    try: ts = os.stat(p).st_mtime
+    finally: os.unlink(p)
+    return _rdt.datetime.fromtimestamp(ts, _RZ("America/New_York"))
+def mark_sent_day(today, started, sent):
+    """Write the once-a-day marker ONLY for a real run: SEQUENCE_SIM unset, and the run really STARTED (kernel clock) on
+    `today`, a weekday, inside SEND_WINDOW. A skipped write is harmless (later fires are outside the window or capped);
+    a wrong write skips a real send day."""
+    s = started; bad = []
+    if os.environ.get("SEQUENCE_SIM"): bad.append("SEQUENCE_SIM set")
+    if s.strftime("%Y-%m-%d") != today: bad.append("real date %s != run date %s" % (s.strftime("%Y-%m-%d"), today))
+    if s.weekday() >= 5: bad.append("real day is a weekend")
+    if not (SEND_WINDOW[0] <= (s.hour, s.minute) < SEND_WINDOW[1]): bad.append("real start %s ET outside window" % s.strftime("%H:%M"))
+    if bad: log("DAY MARKER NOT WRITTEN (%s)" % "; ".join(bad)); return False
+    open(SENT_DAY_FILE, "w").write("%s\nreal run pid %d, started %s ET, sent %d\n" % (today, os.getpid(), s.strftime("%H:%M:%S"), sent))
+    return True
 PAUSE_LOG = os.path.join(os.path.dirname(PAUSE_FILE), "pause_log.json")
 def caps(day=None):
     """(site_cap, seo_share, daily_cap, cap_followups) for `day` (YYYY-MM-DD, default today)."""
@@ -1492,6 +1514,7 @@ def contact_guard(due, db, dry=False):
 def send(dry, any_time=False):
     why = None if any_time else send_gate()
     if why: print("[%s ET] send skipped: %s" % (time.strftime("%Y-%m-%d %H:%M"), why)); return   # stdout = cron log only, no sequence.log noise
+    started = real_miami_now()                                   # 12-22: kernel clock at run start, for mark_sent_day()
     if os.path.exists(PAUSE_FILE):
         log("PAUSED (%s) -> nothing sent" % open(PAUSE_FILE).read().splitlines()[1:2]); print(open(PAUSE_FILE).read()); return
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
@@ -1578,7 +1601,7 @@ def send(dry, any_time=False):
     if dry:
         for x, n in due[:room]: print("  would send step", n, "->", x["to"], "|", x["business"], "| PREVIEW" if n == 0 and preview_url(x) else "")
         return
-    smtp = None
+    smtp = None; sent_n = 0
     for x, n in due[:room]:
         why = optout_hit(x["domain"], x["to"], x.get("fallback"))      # 12-07: last gate, right before the SMTP send
         if why: x["status"] = "optout"; log("BLOCKED SEND %s: %s" % (x["to"], why)); jsave(DB, db); continue
@@ -1594,12 +1617,13 @@ def send(dry, any_time=False):
         try:
             rec = send_one(x, n, smtp); x["steps"].append(rec); x["status"] = "sent" if n < 2 else "done"
             log("sent step %d -> %s (%s)" % (n, x["to"], x["business"]))
+            sent_n += 1
             if n == 0:
                 s = set(jload(LF_SENT, [])); s.add(x["domain"]); jsave(LF_SENT, sorted(s))
             jsave(DB, db); time.sleep(20)
         except Exception as e: log("SEND FAILED %s: %s" % (x["to"], e))
     if smtp: smtp.quit()
-    open(SENT_DAY_FILE, "w").write(today + "\n")   # 12-21: later fires today skip (a crash before here = the next fire retries; caps stop doubles)
+    mark_sent_day(today, started, sent_n)   # 12-21: later fires today skip (a crash before here = the next fire retries; caps stop doubles). 12-22: real runs only
 
 
 def status():
