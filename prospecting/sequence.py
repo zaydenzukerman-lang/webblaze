@@ -59,7 +59,10 @@ BOUNCE_MIN_SENDS = 30             # ...only once the window has this many sends
 BOUNCE_WINDOW_DAYS = 7
 PAUSE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "PAUSED")
 SENT_DAY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sequence", "last_send_day")   # 12-21: one send run per Miami day
-SEND_WINDOW = ((9, 30), (12, 0))   # 12-21 head 2e88 + 0320 (widened to 12:00: Mac sleeps on battery while he travels): send only Mon-Fri 9:30-12:00 Miami time. launchd fires every 30 min; this gate decides.
+SEND_WINDOW = ((9, 30), (16, 0))   # 12-21 head 2e88 + 0320 (widened to 12:00: Mac sleeps on battery while he travels): send only Mon-Fri inside this window, Miami time. launchd fires every 30 min; this gate decides.
+# 12-22 head 1222-211219-c01e: TEMPORARILY 9:30-16:00 ET while the Mac is on Berlin time (every missed window = lid closed; he opens it
+# Berlin evenings = Miami early afternoon). PUT IT BACK TO (12, 0) when the Mac is back on Miami time. The marker-trust window
+# (marker_untrusted) follows automatically: window start .. end + 1 h (now 9:30-17:00, back to 9:30-13:00 on revert).
 def send_gate(n=None):
     """None = OK to send now; else the reason to skip. Miami clock (TZ pinned above). A window missed (Mac asleep) = no send that day;
     due dates are >= checks, so the next send day picks the missed emails up, oldest first, under the normal caps."""
