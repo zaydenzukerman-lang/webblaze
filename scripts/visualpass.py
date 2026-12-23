@@ -2,6 +2,8 @@
 # Full-page screenshots at 1366 desktop + 390 phone (2x) and flags HSCROLL, BROKENIMG, OVERFLOW and
 # ROWHOLE (a wrap/grid whose last row is shorter). ROWHOLE is a hint only: wrapped chip/button rows are fine,
 # look at the screenshot for photo galleries and card grids (leftover should be centered, not left-aligned).
+# RAGGED = photo cards in one wrapping flex row set differ >1.15x in width or >1.25x in height (random card sizes,
+# the 12-22 caseandkeg bug). Also a hint: a deliberate big+small photo pair is fine, a product grid is not.
 import sys, os, re
 from playwright.sync_api import sync_playwright
 JS = r"""() => {
@@ -20,6 +22,13 @@ JS = r"""() => {
        // hole: last row narrower
        const cls=(el.className&&el.className.baseVal===undefined?el.className:'')+'';
        out.push(`ROWHOLE <${el.tagName.toLowerCase()} class="${cls.slice(0,40)}"> rows=${counts.join('/')}`);
+     }
+   }
+   if (cs.display==='flex' && cs.flexWrap==='wrap'){
+     const b=[...el.children].filter(k=>(k.tagName==='IMG'||k.querySelector('img')) && getComputedStyle(k).position!=='absolute').map(k=>k.getBoundingClientRect()).filter(q=>q.width>60&&q.height>60);
+     if (b.length>1){
+       const w=b.map(q=>q.width), h=b.map(q=>q.height), rw=Math.max(...w)/Math.min(...w), rh=Math.max(...h)/Math.min(...h);
+       if (rw>1.15||rh>1.25) out.push(`RAGGED <${el.tagName.toLowerCase()} class="${(el.getAttribute('class')||'').slice(0,40)}"> ${b.length} photo cards, width x${rw.toFixed(2)} height x${rh.toFixed(2)}`);
      }
    }
    const r=el.getBoundingClientRect();
