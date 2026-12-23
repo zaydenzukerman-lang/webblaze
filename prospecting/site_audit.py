@@ -126,6 +126,8 @@ def _try_browser(d):
     return None, out
 
 
+# 12-23: Chrome's own words for "THIS Mac has no network" (lid-closed dark wake). Proof about us, never about the site.
+OFFLINE_RE = re.compile(r"ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_NETWORK_IO_SUSPENDED")
 def load_with_fallbacks(d, budget=20):
     """Called after the normal fetch failed. -> dict with ONE of:
          html/secs/final/via : some method got the real page (audit it; secs None = no timing claim)
@@ -141,6 +143,7 @@ def load_with_fallbacks(d, budget=20):
     if any(t[2] == "answered" for t in tries): return dict(answered=[t for t in tries if t[2] == "answered"], tries=tries)
     curl_failed = any(t[0].startswith("curl") for t in tries) and all(t[2] == "fail" for t in tries if t[0].startswith("curl"))
     browser_failed = any(t[0] == "browser" for t in tries) and all(t[2] == "fail" for t in tries if t[0] == "browser")
+    if any(OFFLINE_RE.search(str(t[3])) for t in tries): return dict(unknown=True, offline=True, tries=tries)   # 12-23: we were offline, no claim
     if curl_failed and browser_failed: return dict(down=True, tries=tries)
     return dict(unknown=True, tries=tries)
 

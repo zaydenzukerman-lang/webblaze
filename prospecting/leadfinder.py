@@ -262,6 +262,7 @@ def deep_audit(d):
         elif fb.get("down") and "http_error" not in res:     # curl AND a real browser both failed to connect (2 independent failures)
             res["problems"].append(("down", 10, "site did not load on https or http (python, curl and a real browser all failed)")); return res
         else:
+            if fb.get("offline"): res["offline"] = True       # 12-23: this Mac had no network; rank() must not cache it
             res["load_unconfirmed"] = True; return res        # server answered (error / bot check / cert) or unproven: no claim
     # 12-08 wb-7: catch hosting-default / parked pages at scrape time (same patterns sequence.site_parked uses at send time),
     # so the desk stops listing them as email leads. No real site = same as 'did not load' -> call list via sequence.site_stale.
@@ -776,10 +777,15 @@ def rank(args, only=None):
         t = time.time(); r = deep_audit(d); dt = time.time() - t; r["audited"] = datetime.now().isoformat(timespec="seconds")
         if dt > 20: log("  slow audit %.0fs %s" % (dt, d))
         return r
+    offline = set()   # 12-23: audited while the Mac was asleep/offline (1,195 sites got cached as 'down' for good on 12-21 + 12-23)
     with ThreadPoolExecutor(16) as ex:
         for i, (d, res) in enumerate(zip(todo, ex.map(timed, todo)), 1):
+            if res.get("offline"): offline.add(d); continue      # not cached = audited again next run
             deep_cache[d] = res
             if i % 25 == 0: log("  audited %d/%d" % (i, len(todo)))
+    if offline:
+        log("OFFLINE: %d of %d audits had no network on this Mac: not cached, retried next run" % (len(offline), len(todo)))
+        top = [r for r in top if r["domain"] not in offline]     # before ensure_facts, which would cache an empty 'no problems' row
     ensure_facts(top, deep_cache)
     if not DRY: jsave(DEEP, deep_cache)
     top = [resolve(r, deep_cache.get(r["domain"])) for r in top]
