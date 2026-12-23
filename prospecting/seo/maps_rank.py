@@ -58,6 +58,7 @@ def _in_fl(lat, lon):
     return FL_BOUNDS[0] <= lat <= FL_BOUNDS[1] and FL_BOUNDS[2] <= lon <= FL_BOUNDS[3]
 
 
+_GEO_MEM = {}     # SEO_CACHE_READONLY=1 lookups live here only
 def city_centre(city):
     """(lat, lng) of a town's centre via Nominatim (cached). Only accepts place-type results (city/town/CDP...)."""
     key = _norm_city(city)
@@ -67,6 +68,7 @@ def city_centre(city):
         cache = json.load(open(GEO_CACHE)) if os.path.exists(GEO_CACHE) else {}
     except Exception:
         cache = {}
+    if key not in cache and key in _GEO_MEM: cache[key] = _GEO_MEM[key]
     if key in cache:
         return tuple(cache[key]) if cache[key] else None
     base = re.sub(r"\s+(fl|florida)$", "", key)
@@ -100,6 +102,9 @@ def city_centre(city):
         except Exception:
             pass
     cache[key] = pt
+    if os.environ.get("SEO_CACHE_READONLY") == "1":     # dry runs / checks: remember in memory, never write the live cache
+        _GEO_MEM[key] = pt
+        return tuple(pt) if pt else None
     try:
         json.dump(cache, open(GEO_CACHE, "w"))
     except Exception:
