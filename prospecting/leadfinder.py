@@ -856,6 +856,16 @@ def rank(args, only=None):
     return final
 
 
+def need_internet(tries=4, wait=15):
+    """Head 1223-221546-2bf6: no internet at the start = exit before anything is read or written. A stale desk beats one built
+    offline. Retries for ~45s first, because launchd fires a missed run the moment the Mac wakes, before the wifi is back."""
+    import claim_check
+    for i in range(tries):
+        if claim_check.net_ok(): return
+        if i < tries - 1: time.sleep(wait)
+    log("NO INTERNET at start: run skipped, desk + caches left as they were"); sys.exit(0)
+
+
 def main():
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd")
     for name in ("rank", "find"):
@@ -877,6 +887,7 @@ def main():
         build_desk(jload(LEADS, [])); subprocess.run(["open", "-a", "Google Chrome", DESK]); return
     if a.cmd == "sent":
         s = set(jload(SENT, [])); s.add(a.domain.lower()); jsave(SENT, sorted(s)); print("marked sent:", a.domain); return
+    need_internet()   # rank + find only
     if a.cmd == "find":
         log("scraping Google Maps: %s %s" % (a.niche, a.city))
         found = scrape_rich(a.niche, a.city)
