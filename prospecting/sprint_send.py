@@ -65,6 +65,16 @@ def thread(lead):
     return sorted(iapi("emails?" + urllib.parse.urlencode({"lead": lead, "limit": 20})).get("items", []), key=lambda e: e["timestamp_email"])
 
 
+def optout_guard(t):
+    """12-29 Hermes (head 1229-192145-222d): the sequencer's own do-not-email gate (exact address + whole business domain).
+    Can't read the list = do not send. Runs before both direct sends (Gmail + Instantly); gmail_thread_send.py has its own."""
+    try:
+        import sequence; opt = sequence.optout_hit("", t["lead"])
+    except Exception as e:
+        opt = "opt-out check failed (%s)" % (str(e) or type(e).__name__)
+    return (False, "DO NOT EMAIL %s - %s" % (t["lead"], opt)) if opt else (True, "ok")
+
+
 def instantly_guard(t):
     """Returns (ok, reason). Not ok if the lead's newest email is from THEM (they wrote since our last touch)."""
     its = thread(t["lead"])
@@ -198,7 +208,8 @@ def main():
             tell_head("SPRINT SENT: %s to %s at %s ET from zayden@webblaze.io (in-thread), MID %s (%s). Logged in LEAD-STATUS." % (t["id"], t["lead"], now.strftime("%H:%M"), mid, note))
             continue
         try:
-            ok, why = gmail_timur_guard() if t.get("gmail") else instantly_guard(t)
+            ok, why = optout_guard(t)
+            if ok: ok, why = gmail_timur_guard() if t.get("gmail") else instantly_guard(t)
         except Exception as e:
             log("guard error %s: %s (will retry next run)" % (t["id"], e)); continue
         if not ok and why == "ALREADY_SENT":      # a previous run sent it but didn't record it: record, never resend

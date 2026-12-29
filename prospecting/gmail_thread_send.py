@@ -8,7 +8,7 @@ the Instantly export so it works after Instantly closes. Head-approved 11-30 (ta
 Guards (any fail = exit 2, nothing sent): recipient + In-Reply-To present and well-formed; nothing already sent by
 us from Gmail to this address since 11-30 (no double send); no NEW mail from them in Gmail since we captured the
 thread (if they wrote, a human must look first; All Mail + Spam since 12-17); contact_rules 2-day / max-3
-across every tool (12-17)."""
+across every tool (12-17); not on the opt-out list, address or domain (12-29)."""
 import imaplib, json, os, re, smtplib, sys, time
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
@@ -23,6 +23,13 @@ def guard(t):
     (2026-11-30: a blanket 'anything sent since 11-30' rule would block every approved follow-up.)"""
     if not re.fullmatch(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", (t["to"] or "").lower()): return "bad recipient %r" % t["to"]
     if not re.fullmatch(r"<[^<>\s]+@[^<>\s]+>", t.get("in_reply_to") or ""): return "bad In-Reply-To %r" % t.get("in_reply_to")
+    # 12-29 Hermes (head 1229-191858-ba24): the sequencer's own do-not-email gate (exact address + whole business domain).
+    # Can't read the list = do not send.
+    try:
+        import sequence; opt = sequence.optout_hit("", t["to"])
+    except Exception as e:
+        return "OPT-OUT check failed (%s) - not sending" % (str(e) or type(e).__name__)
+    if opt: return "DO NOT EMAIL %s - %s" % (t["to"], opt)
     import email as _em
     from email.utils import parsedate_to_datetime as _pd
     M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(USER, PW)
