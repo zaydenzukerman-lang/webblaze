@@ -15,7 +15,8 @@ Read-only: uses BODY.PEEK, so it never marks mail as read.
   python3 gmail_watch.py --dry      # show what it would flag, change nothing
   python3 gmail_watch.py --seed     # mark everything currently in the inbox as already seen (first install)
 """
-import email, imaplib, json, os, re, subprocess, sys, time
+import email, imaplib, json, os, re, socket, subprocess, sys, time
+os.environ["TZ"] = "America/New_York"; time.tzset()   # 12-21 Garbo: Mac TZ follows Zayden (Berlin 12-21); this runs on Miami time
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 
@@ -75,18 +76,38 @@ def new_text(t):
     return re.split(r"\n\s*On .{5,160}wrote:|\n-{2,}\s*Original Message|\nFrom: ", t, maxsplit=1)[0].strip()
 
 
+def fetch_headers(M, ids):
+    """[(seq, Message-ID header bytes)] for ids, in ONE IMAP FETCH."""
+    if not ids: return []
+    typ, d = M.fetch(b",".join(ids), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+    return [(it[0].split()[0], it[1]) for it in (d or []) if isinstance(it, tuple)]
+
+
+def connect(tries=6, wait=5):
+    """12-23 (Garbo): right after the Mac wakes, launchd fires this before Wi-Fi is up, so DNS fails (exit 1).
+    Retry DNS failures only, for ~25 s; anything else, or the last failure, still raises."""
+    for n in range(tries):
+        try: return imaplib.IMAP4_SSL("imap.gmail.com", timeout=60)
+        except socket.gaierror:
+            if n == tries - 1: raise
+            time.sleep(wait)
+
+
 def main():
     dry, seed = "--dry" in sys.argv, "--seed" in sys.argv
     seen = set(json.load(open(SEEN))) if os.path.exists(SEEN) else set()
     emails, domains = lead_keys()
-    M = imaplib.IMAP4_SSL("imap.gmail.com"); M.login(USER, PW)
+    # 12-20 (Garbo): 60 s socket timeout. A lid-closed Mac sleeps mid-run; with no timeout the run hung until wake and
+    # launchd skips every 15-min interval while it hangs. Now it fails fast and the next interval starts clean.
+    M = connect(); M.login(USER, PW)
     since = time.strftime("%d-%b-%Y", time.localtime(time.time() - LOOKBACK_DAYS * 86400))
     M.select('"[Gmail]/Sent Mail"', readonly=True)
     typ, data = M.search(None, "(SINCE %s)" % since)
     our_mids = set()
-    for i in (data[0].split() if data and data[0] else []):
-        typ, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
-        m = re.search(rb"<[^>]+>", d[0][1]);
+    # 12-20 (Garbo): ONE batched header fetch instead of one round trip per message (~250 trips = ~50 s, longer than
+    # a lid-closed Mac's ~45 s DarkWake, so every run died mid-way). Same regex, same set.
+    for seq, hb in fetch_headers(M, data[0].split() if data and data[0] else []):
+        m = re.search(rb"<[^>]+>", hb)
         if m: our_mids.add(m.group(0).decode().lower())
     flagged = []
     # 2026-12-07: also scan Spam (Dascor's reply landed there and was never seen). Same rules, same seen-set.
@@ -94,7 +115,12 @@ def main():
       M.select(box, readonly=True)
       typ, data = M.search(None, "(SINCE %s)" % since)
       spam = "Spam" in box
-      for i in (data[0].split() if data and data[0] else []):
+      ids = data[0].split() if data and data[0] else []
+      # 12-20 (Garbo): batched Message-ID pre-check; full download ONLY for mail not in the seen-set. A message the
+      # pre-check can't read (no Message-ID) still gets the full fetch, so the rules below run exactly as before.
+      pre = {seq: (email.message_from_bytes(hb).get("Message-ID") or "").strip().lower() for seq, hb in fetch_headers(M, ids)}
+      for i in ids:
+          if pre.get(i) and pre[i] in seen: continue
           typ, d = M.fetch(i, "(BODY.PEEK[])")
           msg = email.message_from_bytes(d[0][1])
           mid = (msg.get("Message-ID") or "").strip().lower()
