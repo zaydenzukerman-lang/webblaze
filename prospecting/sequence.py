@@ -266,6 +266,18 @@ def preview_url(L):
     return None
 
 
+OWN_PHOTOS = os.path.join(DIR, "own_photos.json")   # {domain: {"own": n, "photos": n, "checked": day, "note": ...}}
+def own_stuff(L):
+    """What step 0 says the preview was built from. Default 'text' (always true). 'text and photos' only when own_photos.json
+    marks this domain as checked AND most of its photos are the client's real ones: their people, office or work (stock/template
+    pictures, logos, badges and maps don't count). File missing/broken/odd entry -> 'text', never an error. Head 1230-030734-8085."""
+    try:
+        m = json.load(open(OWN_PHOTOS))[L["domain"]]
+        if m["checked"] and m["photos"] >= m["own"] > m["photos"] / 2: return "text and photos"
+    except Exception: pass
+    return "text"
+
+
 def preview_added(pv):
     """{domain: unix time it was first added to previews.json} from git history (head 1209-101409-fd0a: oldest built
     preview sends first, score only breaks ties). Not committed yet -> now (newest). git missing -> file order."""
@@ -440,13 +452,13 @@ def _draft(L, step):
         subject = "%s, I rebuilt your website" % first if first else "I rebuilt your website"
         body = f"""<p {P}>{hi}</p>
 <p {P}>{html.escape(line)}</p>
-<p {P}>So I rebuilt it for you for free, using your own text and photos. Click the picture to see it:</p>
+<p {P}>So I rebuilt it for you for free, using your own {own_stuff(L)}. Click the picture to see it:</p>
 <p style="margin:0 0 16px"><a href="{url}" target="_blank"><img src="{url}email-preview.jpg" alt="Your new website: click to open" width="560" style="width:560px;max-width:100%;height:auto;border:1px solid #ddd;border-radius:8px;display:block"></a></p>
 <p {P}>I'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.</p>
 <p style="margin:0 0 4px"><b>Pick any time that works for you:</b></p>
 {cal_button()}
 <p style="margin:0 0 14px">Thanks,<br>Zayden</p>{SIG}{OPTOUT}"""
-        text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own text and photos. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
+        text = f"{hi}\n\n{line}\n\nSo I rebuilt it for you for free, using your own {own_stuff(L)}. See it here: {url}\n\nI'm a teenager who builds websites for South Florida businesses. If you like it, I'll make any changes you want on a quick call and it can be live the same day. You don't pay anything until it's live and you love it, and there's a 30-day money-back guarantee. I can also put your site in any language your customers speak, like Spanish, Haitian Creole or Portuguese, at no extra cost.\n\nBook a call: {CAL}\n\nThanks,\nZayden Zukerman\nWebBlaze | webblaze.io\n\nNot interested? Just reply \"no\" and I won't email you again."
     elif step == 0 and ab_variant(L) == "B":
         subject = ("%s, %s" % (first, subj[0].lower() + subj[1:])) if first else subj      # same subject as A: the test is the body
         who = html.escape(biz) if real else "you"
