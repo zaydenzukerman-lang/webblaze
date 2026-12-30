@@ -27,9 +27,17 @@ for d in sorted(doms):
         try: print("  %-12s %r" % (lab, f()))
         except Exception as e: print("  %-12s ERROR %s" % (lab, e))
 import html as H, re
+import claim_check
+from concurrent.futures import ThreadPoolExecutor
 pv = s.jload(s.PREVIEWS, {})
+# The rank can carry old evidence (site_verify caches 14 days: tastybakeryfl 12-30 named a spam domain already gone). The sequencer
+# re-audits right before drafting (sequence.claim_recheck), so run the same check here and draft from TODAY's evidence.
+with ThreadPoolExecutor(4) as ex: chk = dict(zip(got, ex.map(lambda d: claim_check.check(d, got[d]["problems"]), got)))
+print("\n---- send-time claim check, live now (ok = would send)")
+for d in sorted(got): r = chk[d]; print(" %-10s %-30s %s | %s" % (r["verdict"], d, r["why"], "; ".join(e for _, _, e in r["problems"])))
 for d in sorted(got):
     L = got[d]; o = L.get("owner") or {}; to, fb = s.pick_to(o, L)
+    if chk[d]["verdict"] == "ok": L["problems"] = chk[d]["problems"]
     rec = dict(domain=d, business=(L.get("name") or d)[:60], owner_first=o.get("owner_first",""), owner_last=o.get("owner_last",""), to=to, fallback=fb, email_basis=o.get("email_basis",""),
                niche=L.get("niche",""), city=L.get("city",""), phone="", problems=L["problems"], score=L["score"], status="approved", steps=[], created=s.now(), notes="", slug=pv.get(d,""), greet_ok=s.greet_rules.site_greet_ok(o, to, d))
     print("\n#### DRAFT", d, "| preview_url:", s.preview_url(rec))
