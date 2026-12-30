@@ -177,10 +177,13 @@ def main(argv):
                         tog = pg.evaluate(FIND_TOGGLE)
                         if not tog: print(f"  NOTE {slug}: no mobile menu toggle found (check by hand)")
                         else:
-                            try: pg.click("[data-a11y-toggle]", timeout=3000); pg.wait_for_timeout(500); r2 = pg.evaluate(
+                            try:   # 12-30: 3 s was too short under load and the slug still said OK with the open menu never checked
+                                try: pg.click("[data-a11y-toggle]", timeout=5000)
+                                except Exception: pg.click("[data-a11y-toggle]", timeout=20000)
+                                pg.wait_for_timeout(500); r2 = pg.evaluate(
                                 "r => axe.run(document, {runOnly:{type:'rule', values:r}, resultTypes:['violations']})", RULES)
-                            except Exception as e:   # keep this page's other results; just flag the menu for a by-hand look
-                                print(f"  NOTE {slug}: could not open the menu ({tog}): {str(e).splitlines()[0][:80]}"); r2 = {"violations": []}
+                            except Exception as e:   # keep this page's other results; an unchecked menu is a FAIL, not a pass
+                                print(f"  FAIL {slug}: could not open the menu, so it was NOT checked ({tog}): {str(e).splitlines()[0][:80]}"); n += 1; r2 = {"violations": []}
                             seen = {(v["id"], nd["html"]) for v in res["violations"] for nd in v["nodes"]}
                             for v in r2["violations"]:
                                 new = [nd for nd in v["nodes"] if (v["id"], nd["html"]) not in seen]
