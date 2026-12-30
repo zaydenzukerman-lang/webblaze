@@ -82,6 +82,19 @@ AUTO_DOMAINS = ["intercom-mail.com","intercom.io","mailer-daemon","postmaster","
 STANDALONE_POS = {"sure","yes","yes!","sure!","ok","okay","yep","yeah","please","interested","definitely","absolutely"}
 STANDALONE_NEG = {"stop","no","unsubscribe","remove","pass","nope","no.","stop.","remove.","unsubscribe."}
 
+# 12-30 (Mimir's find): "Yes, no problem", "No worries, send me the invoice", "Can you stop by?" all came back negative, and a
+# negative puts the business on the do-not-email list. "stop by/in/over" is a visit, not an opt-out.
+VISIT = re.compile(r"\bstop(ping)? (by|in|over)\b(?! (the )?(future|removing|deleting|taking))")
+# "we're good with moving forward" / "we're good to go" is a yes (real client words, 09-25), not "we're good" = no thanks.
+GOOD_YES = re.compile(r"\b(we're|we are|i'm|im) good,? (to (go|proceed|start|move)|with (moving|going|that|this|it)\b)")
+# Friendly signs in a reply that only matched the short-word rules -> "ambiguous", a person reads it (follow-ups stop either way).
+SOFT = re.compile(r"\?|\b(no (problem|worries|rush|hurry|issue|idea|website|site|link|attachment|preview|picture|photo|image)s?"
+                  r"|no hay problema|claro|visit|go ahead|yes|yep|yeah|sure|call me|send (it|me)"
+                  r"|remove (the|that|those|these|old)(?!.*\b(e-?mails?|address|list|contact)\b)"
+                  r"|pass (it|this|that) (on|along|to|over))\b")
+# ...but these always stay an opt-out, whatever else the short reply says ("Can you stop?", "No, don't call me").
+HARD_NEG = re.compile(r"\b(stop|unsubscribe)\b|\b(don'?t|do not|never|quit|no more) (ever )?(e-?mail|call|send|contact|text|write|messag)")
+
 def strip_quote(text, strict=False):
     """Return only the NEW reply text, cutting off the quoted original message.
     strict=True: if everything was stripped, return "" instead of falling back to the full
@@ -118,19 +131,20 @@ def strip_quote(text, strict=False):
 
 def classify(sender, subject, text):
     reply = strip_quote(text)                       # classify ONLY the new reply, not the quoted email
-    low = reply.lower().strip()
+    low = GOOD_YES.sub("fine to go", VISIT.sub("visit", reply.lower().replace("\u2019", "'"))).strip()   # iPhones type a curly apostrophe: "don\u2019t email me"
     words = [w.strip(".,!?;:'\"") for w in low.split()]
     subj = subject.lower().strip()
     dom = sender.split("@")[-1].lower() if "@" in sender else sender.lower()
     if any(d in dom for d in AUTO_DOMAINS): return "auto"
     if subj.startswith("automatic reply") or subj.startswith("auto") or subj.startswith("out of office"): return "auto"
+    if any(k in low for k in NEG): return "negative"    # explicit opt-out phrase always wins
     # one-word / short opt-outs ("stop", "no", "remove", "no thanks", "not interested")
-    if words and len(words) <= 6 and any(w in STANDALONE_NEG for w in words): return "negative"
+    short_neg = lambda t: "ambiguous" if SOFT.search(t) and not HARD_NEG.search(t) else "negative"
+    if words and len(words) <= 6 and any(w in STANDALONE_NEG for w in words): return short_neg(low)
     # opt-out on the FIRST line, even with a long signature underneath ("Stop\n\nAventura Dental Arts, LLC | ...")
-    first = next((ln.strip().lower() for ln in reply.replace("\r","").split("\n") if ln.strip()), "")
+    first = next((ln.strip().lower() for ln in low.replace("\r","").split("\n") if ln.strip()), "")
     fw = [w.strip(".,!?;:'\"") for w in first.split()]
-    if fw and (len(fw) <= 4 and any(w in STANDALONE_NEG for w in fw) or fw[0] in ("stop","unsubscribe","remove") and (len(fw) < 2 or fw[1] not in ("by","in","over","into"))): return "negative"
-    if any(k in low for k in NEG): return "negative"    # explicit opt-out always wins
+    if fw and (len(fw) <= 4 and any(w in STANDALONE_NEG for w in fw) or fw[0] in ("stop","unsubscribe","remove") and (len(fw) < 2 or fw[1] not in ("by","in","over","into"))): return short_neg(first)
     # one-word yes ("sure", "yes", "ok") on the first line = they want the preview
     if fw and len(fw) <= 3 and any(w in STANDALONE_POS for w in fw) and not any(w in STANDALONE_NEG for w in fw): return "positive"
     if any(k in low for k in AUTO_STRONG): return "auto" # definite OOO/bounce before positive
