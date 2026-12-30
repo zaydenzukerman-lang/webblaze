@@ -68,6 +68,37 @@ def seq_keys():
     return emails, domains - FREE - {""}
 
 
+def seq_lead(frm, refs):
+    """The sequencer lead this mail belongs to: by the email it answers, else by sender address, else by business domain."""
+    try: db = [x for x in json.load(open(SEQ_DB, encoding="utf-8")) if x.get("steps")]
+    except Exception: return None
+    rids = set(re.findall(r"<[^>]+>", refs)); d = frm.split("@")[-1]
+    return next((x for x in db if any((s.get("message_id") or "").lower() in rids for s in x["steps"])), None) or \
+           next((x for x in db if (x.get("to") or "").lower() == frm), None) or \
+           next((x for x in db if d not in FREE and d in ((x.get("domain") or "").lower(), (x.get("to") or "").lower().split("@")[-1])), None)
+
+
+def says_stop(msg, frm, subj):
+    """12-30 (Garbo): True if a PERSON's new text is an opt-out (same rules as sequence.check()). Auto-replies and newsletters
+    ("unsubscribe" in the footer) never count."""
+    if (msg.get("Auto-Submitted") or "no").strip().lower() != "no": return False
+    if msg.get("List-Unsubscribe") or msg.get("List-Id") or (msg.get("Precedence") or "").strip().lower() in ("bulk", "list", "junk"): return False
+    import closer
+    text = new_text(body_text(msg))
+    return bool(text) and closer.classify(frm, subj, text) == "negative"
+
+
+def suppress(x, frm, subj):
+    """12-30 (Garbo): put a cold lead's opt-out on the do-not-email list right away. sequence.check() only does that for leads
+    whose follow-ups are still running, so a late "stop" from a finished lead was never recorded. Returns what was added."""
+    import feed_campaign
+    have = feed_campaign.offline_blocklist(); added = []
+    for v in dict.fromkeys([(x.get("to") or "").lower(), frm, (x.get("domain") or "").lower()]):
+        if v and v not in have and v not in FREE:
+            feed_campaign.add_optout(v, "gmail_watch: " + subj[:60]); added.append(v)
+    return added
+
+
 def lead_keys():
     txt = open(LEADSTATUS, encoding="utf-8").read().lower()
     emails = set(re.findall(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", txt))
@@ -169,6 +200,16 @@ def main():
           if not (is_reply or in_status or cold): continue
           auto = (msg.get("Auto-Submitted") or "no").strip().lower() != "no"   # 12-29: "Office Closed Re: ..." has no usual out-of-office subject
           why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("business we cold-emailed (sequencer)", cold and not in_status), ("reply to our email", is_reply), ("looks like an AUTO-REPLY", auto), ("FOUND IN SPAM", spam)) if ok)
+          # 12-30 (Garbo): a "stop" from a cold sequencer lead is suppressed on the spot. Warm leads (LEAD-STATUS) and anything
+          # that isn't an answer to our mail only get a label: those are decided by hand.
+          try:
+              if says_stop(msg, frm, subj):
+                  x = seq_lead(frm, refs)
+                  if x and not in_status and (is_reply or subj.lower().startswith("re:")):
+                      got = ["(dry run)"] if dry else suppress(x, frm, subj)
+                      why += " + OPT-OUT: %s is on the do-not-email list%s, no reply needed" % (x.get("domain"), " (added %s)" % ", ".join(got) if got else " already")
+                  else: why += " + LOOKS LIKE A STOP (not suppressed, check by hand)"
+          except Exception as e: log("opt-out check failed for %s: %s" % (frm, e)); why += " + OPT-OUT CHECK FAILED, read it by hand"
           flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:2000], why))
     M.logout()
     for frm, subj, date, text, why in flagged:

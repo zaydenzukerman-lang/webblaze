@@ -105,6 +105,9 @@ def strip_quote(text, strict=False):
             or "@appwebblaze" in low or "@hubwebblaze" in low or "@trywebblaze" in low
             or "@hqwebblaze" in low or "@prowebblaze" in low or "zayden zukerman" in low
             or "<blockquote" in low                                   # start of an HTML-quoted original
+            or low.startswith(("de:", "enviado:", "enviado el:", "para:", "asunto:"))   # 12-30: Spanish Outlook quote header
+            or "escribió:" in low or "escribio:" in low               # 12-30: Spanish Gmail/iPhone quote header
+            or "not interested? just reply" in low                    # 12-30: the sequencer's own opt-out line = quoted us
             or ("email again" in low and "stop" in low)):             # OUR opt-out boilerplate = quoted us
             break
         out.append(ln)
