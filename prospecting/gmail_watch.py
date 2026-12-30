@@ -7,7 +7,8 @@ manual backlog line no session ran. This runs every 15 min (launchd com.webblaze
 
 A message is flagged when it's from a person (not automation) AND either:
   - the sender's email or domain appears in LEAD-STATUS.md, or
-  - it replies to (In-Reply-To / References) a message we sent from this account.
+  - the sequencer has ever emailed that address or domain (sequence/leads.json), or
+  - it replies to (In-Reply-To / References) a message we sent from this account (last 180 days).
 Flag = team.py task to head + email (Garbo) with the sender, subject and the new text. NEVER replies to anyone.
 Read-only: uses BODY.PEEK, so it never marks mail as read.
 
@@ -28,6 +29,8 @@ LOG = os.path.join(HERE, "gmail_watch.log")
 LEADSTATUS = os.path.join(HERE, "LEAD-STATUS.md")
 TEAM = os.path.expanduser("~/claude-telegram-bot/team.py")
 LOOKBACK_DAYS = 14
+SENT_LOOKBACK_DAYS = 180   # 12-29 (Garbo): was 14 too, so a late reply to an email older than 2 weeks matched nothing
+SEQ_DB = os.path.join(HERE, "sequence", "leads.json")
 EXTRA_DOMAINS = {"euroautopartsdepot.com", "integramarinas.com", "williamsislandmarina.com"}
 # Leads whose replies/bookings also go straight to Mimir (head 11-30: Chris "books or names a time" -> head + Mimir at once)
 MIMIR_DOMAINS = {"savingspestcontrol.com", "wearebuggedout.com"}
@@ -50,14 +53,28 @@ def hdr(v):
     except Exception: return v or ""
 
 
+FREE = {"gmail.com", "yahoo.com", "aol.com", "hotmail.com", "outlook.com", "icloud.com", "bellsouth.net", "comcast.net",
+        "att.net", "msn.com", "me.com", "live.com", "ymail.com"}
+
+
+def seq_keys():
+    """12-29 (Garbo): (emails, domains) of every business the sequencer has emailed. sequence.py check() only looks at
+    status sent/bounced, so once a lead was 'done' (all follow-ups out) a late or brand-new email from them reached nobody."""
+    try: db = json.load(open(SEQ_DB, encoding="utf-8"))
+    except Exception as e: log("sequence/leads.json unreadable (%s): LEAD-STATUS leads only this run" % e); return set(), set()
+    db = [x for x in db if any(s.get("sent_at") for s in x.get("steps") or [])]
+    emails = {(x.get("to") or "").lower() for x in db} - {""}
+    domains = {(x.get("domain") or "").lower() for x in db} | {e.split("@")[-1] for e in emails}
+    return emails, domains - FREE - {""}
+
+
 def lead_keys():
     txt = open(LEADSTATUS, encoding="utf-8").read().lower()
     emails = set(re.findall(r"[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}", txt))
     emails = {e for e in emails if not e.endswith(OUR_DOMAINS)}
     domains = {e.split("@")[1] for e in emails}
-    free = {"gmail.com", "yahoo.com", "aol.com", "hotmail.com", "outlook.com", "icloud.com", "bellsouth.net", "comcast.net"}
     # 2026-12-16: lead domains with no email address in LEAD-STATUS (Euro Auto Parts: email euroapd.com, site euroautopartsdepot.com)
-    return emails, (domains - free) | EXTRA_DOMAINS
+    return emails, (domains - FREE) | EXTRA_DOMAINS
 
 
 def body_text(msg):
@@ -97,12 +114,13 @@ def main():
     dry, seed = "--dry" in sys.argv, "--seed" in sys.argv
     seen = set(json.load(open(SEEN))) if os.path.exists(SEEN) else set()
     emails, domains = lead_keys()
+    cold_emails, cold_domains = seq_keys()
     # 12-20 (Garbo): 60 s socket timeout. A lid-closed Mac sleeps mid-run; with no timeout the run hung until wake and
     # launchd skips every 15-min interval while it hangs. Now it fails fast and the next interval starts clean.
     M = connect(); M.login(USER, PW)
     since = time.strftime("%d-%b-%Y", time.localtime(time.time() - LOOKBACK_DAYS * 86400))
     M.select('"[Gmail]/Sent Mail"', readonly=True)
-    typ, data = M.search(None, "(SINCE %s)" % since)
+    typ, data = M.search(None, "(SINCE %s)" % time.strftime("%d-%b-%Y", time.localtime(time.time() - SENT_LOOKBACK_DAYS * 86400)))
     our_mids = set()
     # 12-20 (Garbo): ONE batched header fetch instead of one round trip per message (~250 trips = ~50 s, longer than
     # a lid-closed Mac's ~45 s DarkWake, so every run died mid-way). Same regex, same set.
@@ -130,7 +148,8 @@ def main():
           frm = parseaddr(msg.get("From") or "")[1].lower()
           subj = hdr(msg.get("Subject"))
           if not frm or frm.endswith(OUR_DOMAINS): continue
-          known = frm in emails or frm.split("@")[-1] in domains
+          cold = frm in cold_emails or frm.split("@")[-1] in cold_domains
+          known = frm in emails or frm.split("@")[-1] in domains or cold
           calendar = subj.lower().startswith(("accepted:", "invitation:", "updated invitation", "new event:"))
           # 2026-11-30: Chris Coles' first booking arrived as a Google Calendar "Accepted:" FROM his own address.
           # From a known lead, a calendar email IS the booking signal -> flag it, never skip it.
@@ -147,8 +166,9 @@ def main():
           refs = " ".join([msg.get("In-Reply-To") or "", msg.get("References") or ""]).lower()
           is_reply = any(r in our_mids for r in re.findall(r"<[^>]+>", refs))
           in_status = frm in emails or frm.split("@")[-1] in domains
-          if not (is_reply or in_status): continue
-          why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("reply to our email", is_reply), ("FOUND IN SPAM", spam)) if ok)
+          if not (is_reply or in_status or cold): continue
+          auto = (msg.get("Auto-Submitted") or "no").strip().lower() != "no"   # 12-29: "Office Closed Re: ..." has no usual out-of-office subject
+          why = " + ".join(x for x, ok in (("known lead (LEAD-STATUS)", in_status), ("business we cold-emailed (sequencer)", cold and not in_status), ("reply to our email", is_reply), ("looks like an AUTO-REPLY", auto), ("FOUND IN SPAM", spam)) if ok)
           flagged.append((frm, subj, msg.get("Date"), new_text(body_text(msg))[:2000], why))
     M.logout()
     for frm, subj, date, text, why in flagged:
