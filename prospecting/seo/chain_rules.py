@@ -43,6 +43,7 @@ alliant.com hilbgroup.com pgwautoglass.com chisouthfl.org alliancespinejoint.com
 implantcenterofmiami.com securespace.com vidavitalmedical.com thepalace.org 50floor.com goarmstrong.com gentlegiant.com
 merceradvisors.com tshc.com hearinglife.com ubreakifix.com
 inspiredclosets.com navsav.com oxstrongmoving.com nuworldtitle.com fla4braces.com
+suddath.com footprintsfloors.com assistinghandsnaples.com assistinghands.com 100percentchiropractic.com
 betterpt.com betterhealthcare.co
 """.split())
 # 12-08 (head 1208-030224-db77) hand-checked: hidden franchise / national brand with no franchise wording on the homepage.
@@ -50,6 +51,9 @@ betterpt.com betterhealthcare.co
 #   page + NJ territories; nuworldtitle = offices in PA, NJ, TX + 12 FL; fla4braces = 25 offices (Orthodontic Specialists of FL).
 # 12-08 (head 1208-060500-31d5, Hermes wb2 0610): betterpt.com = canonical betterhealthcare.co, a national patient-experience
 #   SaaS, not a local Jupiter clinic (was site pool #20).
+# 12-30 (Hermes, head 1230-092937-f32f), all confirmed: suddath = branches in GA/TX/NC/FL...; footprintsfloors = '150 franchise
+#   territories across 40 states' on its own site; assistinghandsnaples = the Naples franchise of Assisting Hands Home Care (232
+#   locations, no franchise wording on its homepage); 100percentchiropractic = franchise, about 120 clinics in 27 states.
 # Hand-checked groups that are NOT small owner-run FL groups (more than 6 locations, or locations outside Florida) that the
 # Maps count / homepage text can't see. They don't drop a lead on their own; they only block the small-group exception.
 NOT_SMALL = set("""
