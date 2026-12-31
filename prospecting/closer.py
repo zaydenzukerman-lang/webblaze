@@ -84,13 +84,19 @@ STANDALONE_NEG = {"stop","no","unsubscribe","remove","pass","nope","no.","stop."
 
 # 12-30 (Mimir's find): "Yes, no problem", "No worries, send me the invoice", "Can you stop by?" all came back negative, and a
 # negative puts the business on the do-not-email list. "stop by/in/over" is a visit, not an opt-out.
-VISIT = re.compile(r"\bstop(ping)? (by|in|over)\b(?! (the )?(future|removing|deleting|taking))")
+VISIT = re.compile(r"\bstop(ping)? (by|in|over)\b(?!-)(?! (the )?(future|removing|deleting|taking|e-?mail|call|contact|text|messag|send))")   # (?!-) = "stop over-emailing us" is an opt-out
+# 12-30 (Mimir 71a2): opt-outs that need a pattern, not a fixed phrase. "Don't reach out until January", "Will I lose my number?" and "we do not solicit" (footers) stay out.
+NEG_RE = re.compile(r"(?:^|[.,!?;:]\s*|\b(?:please|just|and|now) )lose (my|our|this) (phone |cell )?(number|info|contact)"
+                    r"|(?<!\byou )(?<!\bwe )(?<!\bi )\b(don'?t|do not|never|stop) (ever )?reach(ing)? out( to (me|us))?( again| any ?more| ever|[.!]|$)"
+                    r"|(?<!we )\b(do not|don'?t) solicit\b", re.M)
 # "we're good with moving forward" / "we're good to go" is a yes (real client words, 09-25), not "we're good" = no thanks.
-GOOD_YES = re.compile(r"\b(we're|we are|i'm|im) good,? (to (go|proceed|start|move)|with (moving|going|that|this|it)\b)")
+GOOD_YES = re.compile(r"\b(we're|we are|i'm|im) good,? (to (go|proceed|start|move)|with (moving|going|that|this|it)\b)"
+                      r"|\bno (thanks|thank you) (needed|necessary)(?=\s*([.,!;-]|$))")   # "No thanks needed, just send the invoice"
 # Friendly signs in a reply that only matched the short-word rules -> "ambiguous", a person reads it (follow-ups stop either way).
-SOFT = re.compile(r"\?|\b(no (problem|worries|rush|hurry|issue|idea|website|site|link|attachment|preview|picture|photo|image)s?"
+SOFT = re.compile(r"\?|\b(no (problem|worries|rush|hurry|issue|idea|question|website|site|link|attachment|preview|picture|photo|image)s?"
                   r"|no hay problema|claro|visit|go ahead|yes|yep|yeah|sure|call me|send (it|me)"
                   r"|remove (the|that|those|these|old)(?!.*\b(e-?mails?|address|list|contact)\b)"
+                  r"|(mon|tues|wednes|thurs|fri|satur|sun)day (is|works|would be) (better|best|good|fine|ok)"
                   r"|pass (it|this|that) (on|along|to|over))\b")
 # ...but these always stay an opt-out, whatever else the short reply says ("Can you stop?", "No, don't call me").
 HARD_NEG = re.compile(r"\b(stop|unsubscribe)\b|\b(don'?t|do not|never|quit|no more) (ever )?(e-?mail|call|send|contact|text|write|messag)")
@@ -137,7 +143,7 @@ def classify(sender, subject, text):
     dom = sender.split("@")[-1].lower() if "@" in sender else sender.lower()
     if any(d in dom for d in AUTO_DOMAINS): return "auto"
     if subj.startswith("automatic reply") or subj.startswith("auto") or subj.startswith("out of office"): return "auto"
-    if any(k in low for k in NEG): return "negative"    # explicit opt-out phrase always wins
+    if any(k in low for k in NEG) or NEG_RE.search(low): return "negative"    # explicit opt-out phrase always wins
     # one-word / short opt-outs ("stop", "no", "remove", "no thanks", "not interested")
     short_neg = lambda t: "ambiguous" if SOFT.search(t) and not HARD_NEG.search(t) else "negative"
     if words and len(words) <= 6 and any(w in STANDALONE_NEG for w in words): return short_neg(low)
