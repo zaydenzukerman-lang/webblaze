@@ -294,7 +294,13 @@ def deep_audit(d):
             if past: ev += ", expired %s" % c["expired"]
             P.append(("cert", 8, ev))
         else:
-            P.append(("insecure", 7, "no https; browsers show \"Not secure\""))
+            # 12-31 (Sindri 1231-155147-d53b): landing on http is not proof of 'no security certificate' (the email's words).
+            # seawallcontractor.com forwards to http://www.atlanticseawallanddock.com, whose https works fine. Test the host
+            # visitors LAND on: valid certificate there = no claim. No answer = one retry, then the claim stands as before.
+            h = (urllib.parse.urlparse(final).hostname or d).lower(); cf = c if h == d else cert_info(h)
+            if cf.get("valid") is None: time.sleep(2); cf = cert_info(h)
+            if cf.get("valid"): res["https_works_on"] = h
+            else: P.append(("insecure", 7, "no https; browsers show \"Not secure\""))
     if not VIEWPORT.search(html_):   # 12-08: check the phone version too (read up to 8 MB; a cut-off page is never proof of 'no viewport')
         ph = phone_has_viewport(final or "https://" + d)
         if ph is None: time.sleep(2); ph = phone_has_viewport(final or "https://" + d)   # allsecurityinsurance.com: phone fetch flaky, sends phones to m.<domain>
