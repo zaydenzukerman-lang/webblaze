@@ -3,7 +3,7 @@ Usage: python3 ~/webblaze/scripts/nextq.py   -> lists previews.json status + top
 import sys, re, json, os, time
 LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 12  # 12-10 head: nextq.py 30 for a deeper list
 sys.path.insert(0, os.path.expanduser("~/webblaze/prospecting"))
-import sequence as s
+import sequence as s, claim_check
 try:
     sys.path.insert(0, os.path.join(os.path.dirname(s.__file__), "seo")); import chain_rules
 except Exception:
@@ -45,6 +45,9 @@ for L in pool:
     sv = s.site_verify.verdict_for(L["domain"]) if hasattr(s, "site_verify") else {"verdict": "pass"}
     if not sv or sv.get("verdict") not in ("pass", "call"): continue
     if chain_rules and chain_rules.check(L)[0] is False: continue
+    # 01-01-2027: same gate as queue() (Garbo 5beb90ae): only problem = a footer too recent to name -> never emailed, so never build it (wowlaser)
+    claims = (sv.get("problems") or []) if sv.get("claims") == sorted(p[0] for p in L.get("problems") or []) else (L.get("problems") or [])
+    if any(p[0] == "outdated" for p in claims) and not claim_check.real_kinds(claims): continue
     if re.search(s.SITE_SKIP_NICHE, (L.get("niche") or "").lower()): continue
     o = L.get("owner") or {}; to, fb = s.pick_to(o, L)
     if not to: continue
