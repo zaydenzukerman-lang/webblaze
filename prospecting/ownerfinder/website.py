@@ -257,7 +257,8 @@ def extract(pages, firstnames, domain):
                             role = "mentioned"
                     people.append({"raw": nm, "role": role.lower(), "src": "text"})
         for m in re.finditer(r'mailto:([^"\'?>\s]+)', h, re.I):
-            emails.add(urllib.parse.unquote(m.group(1)).lower().strip())
+            e = urllib.parse.unquote(m.group(1)).lower().strip()
+            if "@" in htmlmod.unescape(e): emails.add(e)   # 12-31 Sindri 97a3: a script containing "mailto:" put its own code in the list (tastybakeryfl). Unescape first: some sites write the @ as &#64;
         for m in EMAIL_RE.finditer(txt):
             emails.add(m.group(0).lower().strip("."))
     # resolve people -> validated first/last

@@ -145,6 +145,21 @@ def now(): return datetime.now().isoformat(timespec="seconds")
 
 
 # ---------- copy ----------
+def title_line(d, ev):
+    """Subject + sentence for a bad homepage <title>. 12-31 Sindri 97a3: it said 'the page title Google shows is "Home"', but we only
+    read the <title> on the site (Google often rewrites titles), so say only that. Also: a WordPress default title usually DOES hold the
+    business name ('Foo - Just another WordPress site'), and titles are cut at 60 characters by leadfinder: never quote a cut one."""
+    subj, why = "Your website's page title", "That's the text in the browser tab, and Google can use it in search results."
+    if "no <title>" in ev: return subj, "I was on %s and noticed your homepage has no page title. %s" % (d, why)
+    m = re.search(r'"(.*)"', ev); t = m.group(1).strip() if m else ""
+    if re.search(r"just another wor", t, re.I): return subj, 'I was on %s and noticed the page title on your homepage still says "Just another WordPress site". %s' % (d, why)
+    generic = r"home|index|untitled|welcome|my ?site|new page|website|home page|default"
+    if t and all(re.fullmatch(generic, x.strip(), re.I) for x in re.split(r"[|\u2013\u2014-]", t)):
+        return subj, 'I was on %s and noticed the page title on your homepage is "%s", instead of your business name. %s' % (d, t, why)
+    if t and len(t) < 60: return subj, 'I was on %s and noticed the page title on your homepage is "%s". %s' % (d, t, why)
+    return "Quick question about %s" % d, "I was looking at %s and had a few ideas for making it bring in more customers." % d
+
+
 def problem_lines(L):
     """Turn LeadFinder's verified findings into subject + 1-2 plain sentences. Evidence only."""
     d = L["domain"]; kinds = {k: e for k, _, e in L.get("problems", [])}
@@ -187,10 +202,7 @@ def problem_lines(L):
         subj = ("A broken image on %s" if one else "Broken images on %s") % d
         line = ("I was on %s and noticed one of the images on your homepage doesn't load." if one else "I was on %s and noticed some of the images on your homepage don't load.") % d
     elif "title" in kinds:
-        if "no <title>" in kinds["title"]:   # 12-08 wb-2: printed "the page title Google shows is page has no <title>"
-            subj, line = "Your website's title in Google", "I was on %s and noticed your homepage has no page title, so Google has to guess what to show for you in search results instead of your business name." % d
-        else:
-            subj, line = "Your website's title in Google", "I was on %s and noticed the page title Google shows is %s, instead of your business name." % (d, kinds["title"].split(" is ", 1)[-1].strip())
+        subj, line = title_line(d, kinds["title"])
     elif "slow" in kinds:
         subj, line = "%s took a while to load" % d, "I pulled up %s and it %s. Most people give up on a site after about 3 seconds." % (d, kinds["slow"])
     else:

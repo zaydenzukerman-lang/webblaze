@@ -60,5 +60,12 @@
    "email_basis": "none (owner unconfirmed)",
    "years": null
   }
+ },
+ "gardeninnofhomestead.com": {
+  "_why": "12-31 Sindri 97a3: it is a hotel, Maps search tagged it 'pool service' because it has a pool. Homepage: 'at our Garden Inn Homestead hotel'. Owner/email untouched.",
+  "niche": "hotel",
+  "owner": {
+   "niche": "hotel"
+  }
  }
 }
