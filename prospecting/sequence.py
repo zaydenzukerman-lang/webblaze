@@ -1041,7 +1041,9 @@ def queue(limit):
     # SEO track: good websites that aren't in Google Maps' top 3 (seo/leads.json from seofinder.py)
     seo_room = max(0, caps()[1] + SEO_SPARE - sum(1 for x in db if x["status"] == "approved" and x.get("kind") == "seo"))   # Hermes wb-7 12-17: +1 spare so a send-day rank drop is backfilled
     seo_pool = jload(os.path.join(HERE, "seo", "leads.json"), [])
-    seo_pool = sorted(seo_pool, key=lambda L: pool_strength(L) is None)   # head 9091: review-strong leads first (stable: old order within each group)
+    # head 9091: review-strong leads first. 12-29 Hermes: then stored rank #4-#13 before #14-#20. Send-day re-pull keeps 24 of 27 leads stored at #4-#13
+    # but only 13 of 24 stored at #14-#20 (51 leads, 12-07..12-29), and each drop past SEO_SPARE is an empty slot. Stable inside each group.
+    seo_pool = sorted(seo_pool, key=lambda L: (pool_strength(L) is None, (L.get("pos") or 99) > 13))
     for L in seo_pool:
         if seo_room <= 0: break
         if L["domain"] in have or L["domain"] in sent_lf or not L.get("pos"): continue
