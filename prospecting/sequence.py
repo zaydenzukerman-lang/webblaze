@@ -702,6 +702,7 @@ BAD_EMAILS = set("""
 saigroupfl@gmail.com impallari@gmail.com wweeiihhuuaanngg@gmail.com anapbm@gmail.com
 """.split())
 BAD_EMAILS.add("human.resources@bettervision.net")   # head 1230-095108-56e6: HR inbox (Frantz EyeCare), this exact address only; ROLE_BAD unchanged
+BAD_EMAILS.add("rugby@flaaccountants.com")   # 12-31 Mimir 0b3a: looks like the web agency that built the site (Rugby America: contact mail joe@rugbyamerica.com, cert CN flaaccountants.rugbyamericadev.com), not the CPA. This address only; no other inbox on the site
 # One address on 2+ UNRELATED businesses = not this business's inbox (font designers, theme demo addresses, web agencies,
 # placeholders: in leads_maps_master.csv team@keen.io sits on 180 domains, anapbm@ 47, impallari@ 34, you@company.com 29).
 # Related = same domain label (first 5 letters), a subdomain of it, or same phone. Never blocked: an address on the lead's own

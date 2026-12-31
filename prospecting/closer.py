@@ -88,7 +88,13 @@ VISIT = re.compile(r"\bstop(ping)? (by|in|over)\b(?!-)(?! (the )?(future|removin
 # 12-30 (Mimir 71a2): opt-outs that need a pattern, not a fixed phrase. "Don't reach out until January", "Will I lose my number?" and "we do not solicit" (footers) stay out.
 NEG_RE = re.compile(r"(?:^|[.,!?;:]\s*|\b(?:please|just|and|now) )lose (my|our|this) (phone |cell )?(number|info|contact)"
                     r"|(?<!\byou )(?<!\bwe )(?<!\bi )\b(don'?t|do not|never|stop) (ever )?reach(ing)? out( to (me|us))?( again| any ?more| ever|[.!]|$)"
-                    r"|(?<!we )\b(do not|don'?t) solicit\b", re.M)
+                    r"|(?<!we )\b(do not|don'?t) solicit\b"
+                    # 12-31 (Mimir's list 4): "Yes I want off this list", "Interested in you leaving me alone", "Cease and desist"
+                    r"|\b(want|get|like|need)( (me|us))?( to (be|get))? off (of )?(this|your|the) ((e-?mail|mailing|contact) )?list\b"
+                    r"|\bleaving (me|us) alone\b|^(please )?cease (and|&) desist\b", re.M)
+# 12-31 (Mimir's list 4): a flat refusal as the whole first sentence. "Absolutely not" came back POSITIVE (short reply with "absolutely").
+# "Absolutely not a problem" / "Not a chance I can today" run on, so they don't match and go the normal way.
+REFUSE = re.compile(r"((absolutely|definitely|certainly) not|nah|not a chance)( thanks| thank you)?\s*([.,!;-]|$)")
 # "we're good with moving forward" / "we're good to go" is a yes (real client words, 09-25), not "we're good" = no thanks.
 GOOD_YES = re.compile(r"\b(we're|we are|i'm|im) good,? (to (go|proceed|start|move)|with (moving|going|that|this|it)\b)"
                       r"|\bno (thanks|thank you) (needed|necessary)(?=\s*([.,!;-]|$))")   # "No thanks needed, just send the invoice"
@@ -102,6 +108,9 @@ SOFT = re.compile(r"\?|\b(no (problem|worries|rush|hurry|issue|idea|question|web
                   r"|remove (the|that|those|these|old)(?!.*\b(e-?mails?|address|list|contact)\b)"
                   r"|((mon|tues|wednes|thurs|fri|satur|sun)days?|mornings?|afternoons?|evenings?|weekends?|weekdays?|tomorrow|(next|this) week|noon|\d{1,2}(:\d\d)? ?[ap]m)"
                   r" ((is|are|would be) (better|best|good|great|fine|ok|okay|easier|perfect)|works?)"
+                  # 12-31 (list 4): "No, use this number instead" / "No, afternoon please" / "No changes, publish it"
+                  r"|(?<!not )(?<!don't )(?<!dont )use (this|that|my|our|his|her|the) (other |new |office |cell |direct )?(number|cell|phone|e-?mail|address)|(?<!not )(?<!don't )(?<!dont )publish (it|this|that|the)"
+                  r"|((?<=no[,.!] )|(?<=nope[,.!] ))((in )?the |this )?((mon|tues|wednes|thurs|fri|satur|sun)day|morning|afternoon|evening|tomorrow|next week)s? (please|instead)"
                   r"|pass (it|this|that) (on|along|to|over))\b")
 # ...but these always stay an opt-out, whatever else the short reply says ("Can you stop?", "No, don't call me").
 HARD_NEG = re.compile(r"\b(stop|unsubscribe)\b|\b(don'?t|do not|never|quit|no more) (ever )?(e-?mail|call|send|contact|text|write|messag)")
@@ -156,6 +165,7 @@ def classify(sender, subject, text):
     first = next((ln.strip().lower() for ln in low.replace("\r","").split("\n") if ln.strip()), "")
     fw = [w.strip(".,!?;:'\"") for w in first.split()]
     if fw and (len(fw) <= 4 and any(w in STANDALONE_NEG for w in fw) or fw[0] in ("stop","unsubscribe","remove") and (len(fw) < 2 or fw[1] not in ("by","in","over","into"))): return short_neg(first)
+    if REFUSE.match(first): return short_neg(first)
     # one-word yes ("sure", "yes", "ok") on the first line = they want the preview
     if fw and len(fw) <= 3 and any(w in STANDALONE_POS for w in fw) and not any(w in STANDALONE_NEG for w in fw): return "positive"
     if any(k in low for k in AUTO_STRONG): return "auto" # definite OOO/bounce before positive
