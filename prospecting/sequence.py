@@ -701,6 +701,7 @@ FONT_RE = re.compile(r"@font-face|font software|open font licen[cs]e|\bofl\b|res
 BAD_EMAILS = set("""
 saigroupfl@gmail.com impallari@gmail.com wweeiihhuuaanngg@gmail.com anapbm@gmail.com
 """.split())
+BAD_EMAILS.add("human.resources@bettervision.net")   # head 1230-095108-56e6: HR inbox (Frantz EyeCare), this exact address only; ROLE_BAD unchanged
 # One address on 2+ UNRELATED businesses = not this business's inbox (font designers, theme demo addresses, web agencies,
 # placeholders: in leads_maps_master.csv team@keen.io sits on 180 domains, anapbm@ 47, impallari@ 34, you@company.com 29).
 # Related = same domain label (first 5 letters), a subdomain of it, or same phone. Never blocked: an address on the lead's own
