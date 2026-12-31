@@ -54,7 +54,8 @@ def check(root):
         if dm: descs[html.unescape(dm.group(1).strip())].append(rel)
         for ph in set(x.group(0) for x in PH.finditer(re.sub(r'<[^>]+>',' ',body))): fails.append(f'{rel}: placeholder text "{ph}"')
         # 12-17: copying the client's old footer year onto OUR new site (taxnow kept '(c) 2021' = the exact problem its email named)
-        for cm in CY.finditer(html.unescape(re.sub(r'<[^>]+>',' ',body))):
+        # 2027-01-01: footer only. '(c) 2026' under a newsletter article is that article's real date (lrmcpa, kwalandoliva). Fix old footers: scripts/footeryear.py
+        for cm in CY.finditer(html.unescape(re.sub(r'<[^>]+>',' ',body[max(body.rfind('<footer'),0):]))):
             y=int(cm.group(2) or cm.group(1))
             if y<THISYEAR: fails.append(f'{rel}: old footer year "{" ".join(cm.group(0).split())}" (use {THISYEAR})')
         # image slots: each <img>/<source>/inline url() = one slot; srcset variants collapse to one base
