@@ -1,6 +1,6 @@
 """Next preview targets: sendable sequence-pool leads (not in sequence db, not sent, not opted out, live site not stale).
 Usage: python3 ~/webblaze/scripts/nextq.py   -> lists previews.json status + top 12 targets (nextq.py 30 = top 30; built ones end with BUILT). Daily previews pick BELOW the top 4."""
-import sys, re, json, os
+import sys, re, json, os, time
 LIMIT = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 12  # 12-10 head: nextq.py 30 for a deeper list
 sys.path.insert(0, os.path.expanduser("~/webblaze/prospecting"))
 import sequence as s
@@ -15,7 +15,11 @@ pva = s.preview_added(pv) if hasattr(s, "preview_added") else {}
 pool = sorted(s.jload(s.LF_LEADS, []), key=lambda L: (L["domain"] not in pv, pva.get(L["domain"], 0), -L["score"]))
 on_call = {c.get("domain") for c in s.jload(s.CALL_LIST, [])}
 pooled = {L["domain"] for L in pool}
-print("pool", len(pool), "db", len(db), "previews", len(pv))
+# 12-31 wb-5: the pool is only as fresh as the last FINISHED rank (no internet at 06:00 ET = run skipped, old leads.json stays)
+ranked = os.path.getmtime(s.LF_LEADS) if os.path.exists(s.LF_LEADS) else 0
+age = (time.time() - ranked) / 3600
+print("pool", len(pool), "db", len(db), "previews", len(pv), "| last rank finished %.0f h ago" % age)
+if age > 30: print("STALE POOL: the daily rank has not finished in %.0f h; read the end of prospecting/sequence/leadfinder-cron.log" % age)
 unsent = []
 for d,slug in pv.items():
     r = next((x for x in db if x["domain"]==d), None)
@@ -25,6 +29,8 @@ for d,slug in pv.items():
     # 12-15 wb-3: a preview leadfinder no longer pins into leads.json was dropped by a gate (overseastax: its only claim, a
     # 2021 footer, became (c) 2026 -> 'CLAIM GONE'). It can't send, so it doesn't count toward the pace rule.
     gone = not r and d not in sent and d not in on_call and d not in pooled
+    # 12-31 wb-5: built after the last finished rank = not judged yet. It still counts as unsent. (susichcpa/wlrcpa read as "dropped" for 2 days)
+    if gone and pva.get(d, 0) > ranked: gone = False; tag = " WAITING FOR A RANK (built after the last one; check with pinsim.py)"
     if gone: tag = " NOT IN POOL (a gate dropped it, can't send; see leadfinder-cron.log)"
     if (not r or r["status"] == "approved") and d not in sent and d not in on_call and not gone: unsent.append(d)   # call-list leads never get the email
     print(" PV", d, slug, "db-status:", r and r["status"], "steps:", r and len(r.get("steps",[])), tag)
