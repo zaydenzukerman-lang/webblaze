@@ -74,12 +74,12 @@ nav#mainNav a{font-size:14px;padding:13px 4px;border-bottom:1px solid var(--line
 .quote figcaption{margin-top:1.2em;color:var(--gold);font-size:12px;letter-spacing:.18em;text-transform:uppercase;font-weight:600}
 .cta{background:var(--navy);color:#fff;text-align:center;padding-top:72px;padding-bottom:72px}
 .cta h2{color:#fff}
-.cta p{max-width:620px;margin-left:auto;margin-right:auto}
+.cta p{max-width:620px;margin-left:auto;margin-right:auto;text-wrap:balance}
 .cta .btns{justify-content:center}
 .phead{background:var(--navy);color:#fff;padding-top:56px;padding-bottom:48px}
 .phead h1{color:#fff;margin-bottom:.3em}
 .phead .eyebrow{color:var(--gold)}
-.phead .lead{max-width:62ch;font-size:1.1rem;color:#e9e6dd;margin:0}
+.phead .lead{max-width:62ch;font-size:1.1rem;color:#e9e6dd;margin:0;text-wrap:pretty}
 figure{margin:0}
 .wide+.split{margin-top:48px}
 @media(max-width:860px){.wide+.split{margin-top:28px}}
