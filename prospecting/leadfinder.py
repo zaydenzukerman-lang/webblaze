@@ -863,13 +863,43 @@ def rank(args, only=None):
 
 
 def need_internet(tries=4, wait=15):
-    """Head 1223-221546-2bf6: no internet at the start = exit before anything is read or written. A stale desk beats one built
-    offline. Retries for ~45s first, because launchd fires a missed run the moment the Mac wakes, before the wifi is back."""
-    import claim_check
-    for i in range(tries):
-        if claim_check.net_ok(): return
-        if i < tries - 1: time.sleep(wait)
-    log("NO INTERNET at start: run skipped, desk + caches left as they were"); sys.exit(0)
+    """Gate before a rank/find: nothing is read or written until it returns. A stale desk beats one built offline.
+    By hand: ~45s of tries, then exit (head 1223-221546-2bf6). Scheduled (launchd puts the job's label in XPC_SERVICE_NAME): keeps
+    trying hourly until 20:00 ET. No real run starts 09:00-10:45 ET (sends) or while another one runs (head 1231-155224-4e44)."""
+    import claim_check, fcntl
+    from zoneinfo import ZoneInfo
+    sched, told = os.environ.get("XPC_SERVICE_NAME") == "com.webblaze.leadfinder", set()
+    et = lambda: datetime.fromtimestamp(time.time(), ZoneInfo("America/New_York"))   # the Mac's own clock may be in Europe
+    def tell(m):
+        if m not in told: told.add(m); log(m)
+    def nap(secs):   # wall clock: a plain sleep stands still while the Mac is asleep
+        end = time.time() + secs
+        while time.time() < end: time.sleep(max(0.05, min(60, end - time.time())))
+    day0 = et().date()
+    while True:
+        for i in range(tries):
+            online = claim_check.net_ok()
+            if online: break
+            if i < tries - 1: time.sleep(wait)
+        t = et(); mins = t.hour * 60 + t.minute
+        if sched and (mins >= 20 * 60 or (t.date() != day0 and mins < 6 * 60)):   # past midnight: the next 06:00 run takes over
+            log("%s by 20:00 ET: run skipped, desk + caches left as they were" % ("NO INTERNET" if not online else "could not start")); sys.exit(0)
+        if not online:
+            if not sched: log("NO INTERNET at start: run skipped, desk + caches left as they were"); sys.exit(0)
+            tell("NO INTERNET at start: nothing touched, trying again every hour until 20:00 ET"); nap(min(3600, (20 * 60 - mins) * 60)); continue
+        if DRY: return   # writes nothing
+        if 9 * 60 <= mins < 10 * 60 + 45:
+            if not sched: log("sends run 09:00-10:45 ET: not started, run it again after 10:45 ET"); sys.exit(0)
+            tell("sends run 09:00-10:45 ET: waiting until 10:45 ET"); nap((10 * 60 + 45 - mins) * 60 - t.second); continue
+        f = open("/tmp/leadfinder-rank.lock", "a")
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.close()
+            if not sched: log("another rank/find is running: not started"); sys.exit(0)
+            tell("another rank/find is running: waiting for it to finish"); nap(300); continue
+        need_internet.lock = f   # held until this process ends
+        if told: log("starting now")
+        return
 
 
 def main():
