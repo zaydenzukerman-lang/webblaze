@@ -161,6 +161,51 @@ def geo_check(recs, save=True):
     return keep
 
 
+PLACE_START = re.compile(r"south(ern)?(west|east)?(florida|fl)?|(palm|vero|delray|boynton|pompano|miami|deerfield)beach|west(palm(beach)?|on)|north|miami|florida|fla|naples|broward|dade|coral(springs|gables)?|"
+                         r"fort(lauderdale|myers)|ft(lauderdale|myers)|boca(raton)?|stuart|jupiter|treasurecoast|gulf(coast)?|sunshine|tropical|american?|best|first|premier|elite|united|national|doral|hialeah|marco(island)?|capecoral|swfl|sofla")
+
+
+# head 1230-092937-f32f: inboxes nobody who buys marketing reads. Only for printed_email(); seo_instantly.ROLE_BAD is unchanged.
+PRINTED_BAD = re.compile(r"(human[._-]?resources?|recruit(ing|ment|er|ers)?|careers?|jobs?|employment|hiring|talent|payroll|billing|invoic(e|es|ing)|accounts?[._-]?(payable|receivable)|"
+                         r"invest(or|ors|ment|ments)?|(investor|shareholder)[._-]?relations|(bond|share|stock)holders?|franchis(e|es|ing|ee|info|einfo|einformation|esales)|"
+                         r"(medical[._-]?)?records|privacy[._-]?(office|officer)?|social[._-]?media|(hr|ir|ap|ar)(?=\d*@))\d*(?![a-z0-9])", re.I)
+_MAIL = {}
+
+
+def takes_mail(dom):
+    """False = no such domain, or it has no mail server (larkin@ikbmarco.comm). A DNS failure counts as True: the send gate asks again."""
+    if dom in lf.FREEMAIL: return True
+    if dom not in _MAIL:
+        import dns.resolver, dns.exception
+        try: _MAIL[dom] = any(str(r.exchange).strip(".") for r in dns.resolver.resolve(dom, "MX", lifetime=8))
+        except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer): _MAIL[dom] = False
+        except dns.exception.DNSException: return True
+    return _MAIL[dom]
+
+
+def printed_email(pages, ex, domain):
+    """Route 1 (Hermes 12-30): no address on the site's own domain -> use one PRINTED on its pages that is clearly theirs:
+    their other domain (first 5 letters match) or a free mail named like the business (leadfinder.site_contact_email rules),
+    including addresses Cloudflare hides (data-cfemail). Returns '' when unsure. Send-time gates still decide."""
+    import seo_instantly
+    got = list(ex.get("other_emails") or [])
+    for h in pages.values():
+        for x in re.findall(r'(?:data-cfemail="|/cdn-cgi/l/email-protection#)([0-9a-f]{12,})', h):
+            try: b = bytes.fromhex(x)
+            except ValueError: continue
+            got.append("".join(chr(c ^ b[0]) for c in b[1:]).split("?")[0].lower())
+    raw = " ".join(pages.values()).lower(); me = domain.lower().removeprefix("www.")
+    got += re.findall(r"[a-z0-9][a-z0-9._%+-]*@" + re.escape(me) + r"(?![a-z0-9.-]*[a-z0-9])", raw)   # their own domain, but only in page code (JSON / scripts)
+    lab = re.sub(r"[^a-z0-9]", "", me.split(".")[0])
+    def place_only(e):                                            # miamibankruptcy.net vs info@miamibkc.net: the shared start is only a place name
+        dl = re.sub(r"[^a-z0-9]", "", e.split("@")[-1].split(".")[0]); m = PLACE_START.match(lab)
+        if e.split("@")[-1] in lf.FREEMAIL or e.endswith(("@" + me, "." + me)): return False
+        n = (m.end() + 4) if m else 6                             # 6 shared letters (fibrofiberglass.com vs info@fibro.ca), or 4 past the place name
+        return dl[:n] != lab[:n]
+    got = [e for e in map(lf.clean_email, got) if e and not place_only(e) and not re.search(r"noreply|no-reply|example|wix|sentry|godaddy|wordpress", e) and not seo_instantly.ROLE_BAD.match(e) and not PRINTED_BAD.match(e)]
+    return next((e for e in lf.site_contact_email(domain, got)[1] if takes_mail(e.split("@")[-1])), "")
+
+
 def pool_order(x):
     """Queue order for seo/leads.json: best score first, but listings with under 5 Google reviews go last
     (head 2026-12-07; the sequence queue reads this file top-down)."""
@@ -244,9 +289,12 @@ def run(a):
             try:
                 a = acache.get(d) or site_audit.audit(d); acache[d] = a
                 if not good_site(a): return None
-                ex = website.extract(website.crawl(d, rec["website"]), set(), d)
+                pages = website.crawl(d, rec["website"]); ex = website.extract(pages, set(), d)
                 ems = [e for e in ex.get("emails", []) if not re.search(r"noreply|no-reply|example|wix|sentry|godaddy|wordpress", e)]
-                if not ems: return None
+                if not ems:
+                    e = printed_email(pages, ex, d)
+                    if not e: return None
+                    rec.update(email=e, email_source="printed on their site (finder)"); return rec
                 rec["email"] = sorted(ems, key=lambda e: (not re.match(r"(info|office|contact|hello|admin)@", e), len(e)))[0]
                 return rec
             except Exception: return None
