@@ -94,9 +94,14 @@ GOOD_YES = re.compile(r"\b(we're|we are|i'm|im) good,? (to (go|proceed|start|mov
                       r"|\bno (thanks|thank you) (needed|necessary)(?=\s*([.,!;-]|$))")   # "No thanks needed, just send the invoice"
 # Friendly signs in a reply that only matched the short-word rules -> "ambiguous", a person reads it (follow-ups stop either way).
 SOFT = re.compile(r"\?|\b(no (problem|worries|rush|hurry|issue|idea|question|website|site|link|attachment|preview|picture|photo|image)s?"
-                  r"|no hay problema|claro|visit|go ahead|yes|yep|yeah|sure|call me|send (it|me)"
+                  r"|no hay problema|claro|visit|go ahead|yes|yep|yeah|sure|call me|send (it|me|the|over)"
+                  # 12-31 (Mimir's list 3): "Nope, looks good, send the invoice" / "No, call the office instead" / "No, mornings are better".
+                  # "Ours looks good" / "our site is fine" is a real no, so praise only counts right after the "no".
+                  r"|((?<=no[,.!] )|(?<=nope[,.!] ))(looks (good|great|amazing|awesome|perfect|fine)|love it)"
+                  r"|(call|text|try|ask|ask for|talk to|speak to|speak with) (?!(some|any|no)(one|body)|around)(the|our|my|him|her|them|us|for)"
                   r"|remove (the|that|those|these|old)(?!.*\b(e-?mails?|address|list|contact)\b)"
-                  r"|(mon|tues|wednes|thurs|fri|satur|sun)day (is|works|would be) (better|best|good|fine|ok)"
+                  r"|((mon|tues|wednes|thurs|fri|satur|sun)days?|mornings?|afternoons?|evenings?|weekends?|weekdays?|tomorrow|(next|this) week|noon|\d{1,2}(:\d\d)? ?[ap]m)"
+                  r" ((is|are|would be) (better|best|good|great|fine|ok|okay|easier|perfect)|works?)"
                   r"|pass (it|this|that) (on|along|to|over))\b")
 # ...but these always stay an opt-out, whatever else the short reply says ("Can you stop?", "No, don't call me").
 HARD_NEG = re.compile(r"\b(stop|unsubscribe)\b|\b(don'?t|do not|never|quit|no more) (ever )?(e-?mail|call|send|contact|text|write|messag)")
