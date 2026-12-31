@@ -160,6 +160,12 @@ def title_line(d, ev):
     return "Quick question about %s" % d, "I was looking at %s and had a few ideas for making it bring in more customers." % d
 
 
+def old_footer(ev):
+    """Name a footer year only when it is really about 3 years old. 01-01-2027 Garbo: with plain 'this year - 3', 2024 became
+    '3 years old' overnight on Jan 1, and "still says 2024" is the line that annoyed owners in late 2026. Counted from July 1."""
+    n = datetime.now(); return int(re.search(r"(\d{4})", ev).group(1)) <= n.year - (3 if n.month >= 7 else 4)
+
+
 def problem_lines(L):
     """Turn LeadFinder's verified findings into subject + 1-2 plain sentences. Evidence only."""
     d = L["domain"]; kinds = {k: e for k, _, e in L.get("problems", [])}
@@ -192,7 +198,7 @@ def problem_lines(L):
         subj, line = "An image on %s isn't loading for visitors" % d, "I was on %s and one of the images loads from a file on your own computer, so visitors see a blank spot where it should be." % d
     elif "mobile" in kinds:
         subj, line = "%s on a phone" % d, "I pulled up %s on my phone and it isn't built for mobile, so everything is tiny and hard to tap. Most of your customers are finding you from their phones." % d
-    elif "outdated" in kinds and int(re.search(r"(\d{4})", kinds["outdated"]).group(1)) <= datetime.now().year - 3:
+    elif "outdated" in kinds and old_footer(kinds["outdated"]):
         y = re.search(r"(\d{4})", kinds["outdated"]).group(1)
         subj, line = "Your website still says %s" % y, "I was on %s and noticed the bottom of the site still says %s. When people see an old year, a lot of them assume the business might be closed." % (d, y)
     elif "brokenimg" in kinds:
@@ -209,7 +215,7 @@ def problem_lines(L):
         subj, line = "Quick question about %s" % d, "I was looking at %s and had a few ideas for making it bring in more customers." % d
     extra = [k for k in ("mobile", "outdated") if k in kinds and k not in subj.lower() and k not in line.lower()]
     if "mobile" in extra and "mobile" not in line: line += " It also isn't built for phones."
-    if "outdated" in extra and "says" not in line and int(re.search(r"(\d{4})", kinds["outdated"]).group(1)) <= datetime.now().year - 3: line += " And the footer still says %s." % re.search(r"(\d{4})", kinds["outdated"]).group(1)
+    if "outdated" in extra and "says" not in line and old_footer(kinds["outdated"]): line += " And the footer still says %s." % re.search(r"(\d{4})", kinds["outdated"]).group(1)
     return subj, line
 
 
