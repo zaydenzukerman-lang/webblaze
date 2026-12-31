@@ -7,19 +7,26 @@ SEO track: businesses with a GOOD website that aren't getting found. Pitch = Goo
                                                        -> (optional) owner names/emails -> seo/leads.json + seo/desk.html
   python3 seofinder.py rematch [--dry-run] [--out f]  match pool businesses added after their group was searched against the saved
                                                        search (no new searches); rank is re-pulled live before sending
+  python3 seofinder.py backlog [--trades "med spa,dentist"] [--limit 100] [--owners] [--dry-run] [--out f]
+                                                       businesses already seen at #4-#20 whose search card had no Website button: open each
+                                                       listing page once, read the site + address, then the same gates as run()
   python3 seofinder.py desk
 
 Proof is exact and checkable: "when I searched '<niche> <city>' on Google Maps you came up #N, below A, B and C".
 Maps rank depends on where the searcher is; we always quote the exact search we ran and the date.
 """
-import argparse, collections, html, json, os, re, subprocess, sys, time, urllib.parse
+import argparse, collections, html, json, os, random, re, subprocess, sys, time, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 import leadfinder as lf, site_audit
-sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, geo_gate, chain_rules
+sys.path.insert(0, os.path.join(HERE, "seo")); import maps_rank, geo_gate, chain_rules, niche_rules
 OUT = os.path.join(HERE, "seo"); os.makedirs(OUT, exist_ok=True)
 MAPS = os.path.join(OUT, "maps_cache.json"); LEADS = os.path.join(OUT, "leads.json"); DESK = os.path.join(OUT, "desk.html")
 DONE_GROUPS = os.path.join(OUT, "groups_done.json"); GEO_DROPPED = os.path.join(OUT, "geo_dropped.json")
+GEO_RETRY = os.path.join(OUT, "geo_retry.json")   # 12-31: full lead rows whose listing page failed to load; the next run() reads them again
+GEO_TRIES = 3                                     # failed reads before a row is really dropped (Mac offline doesn't count)
+OFFLINE = re.compile(r"ERR_(INTERNET_DISCONNECTED|NETWORK_CHANGED|NAME_NOT_RESOLVED|NETWORK_IO_SUSPENDED)")
 MAX_POS = 20   # same bar as seo_instantly.ok_lead
+PAGE_CAP = 150 # listing pages one run() may open for businesses whose search card shows no website (about 7 s each)
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 
@@ -118,25 +125,101 @@ def review_counts(places):
         b.close()
 
 
+# 12-31 (Garbo 1231-211424-ed4b): med spa, dentist, hearing aid, generator... searches come back with no Website button on the cards,
+# so those businesses were saved without a site, skipped, and the group marked done. The link is on the listing's own page.
+class Sites:
+    """Website per Google listing: seo/place_sites.json (pages we opened, maps_rank.search reads it too) or any cached search."""
+    def __init__(self, cache):
+        self.d = lf.jload(maps_rank.PLACE_SITES, {}); self.known = {}; self.opened = 0; self.misses = 0; self.stopped = ""
+        for v in cache.values():
+            for r in v.get("results") or []:
+                if r.get("domain") and not r.get("domain_from"):
+                    i = r.get("place_id") or maps_rank.listing_id(r.get("maps"))
+                    if i: self.known[i] = r["domain"]
+
+    def id(self, r): return r.get("place_id") or maps_rank.listing_id(r.get("maps"))
+    def page(self, r): return self.d.get(self.id(r) or "")
+    def domain(self, r): return r.get("domain") or (self.page(r) or {}).get("domain") or self.known.get(self.id(r) or "", "")
+
+    def save(self):
+        tmp = maps_rank.PLACE_SITES + ".tmp"; json.dump(self.d, open(tmp, "w"), indent=0); os.replace(tmp, maps_rank.PLACE_SITES)
+
+    def open(self, rows, limit):
+        """Open up to `limit` listing pages not read yet, one browser, one at a time. 4 failed pages in a row = stop for this run
+        (captcha or no internet). A page that didn't finish loading is not saved, so it is tried again another day."""
+        todo = list({self.id(r): r for r in rows if self.id(r) and self.id(r) not in self.d and r.get("maps")}.values())[:max(limit, 0)]
+        if not todo or self.stopped: return 0
+        from playwright.sync_api import sync_playwright
+        n0 = self.opened
+        with sync_playwright() as p:
+            b, pg = open_browser(p)
+            try:
+                for r in todo:
+                    if pg is None: self.stopped = "browser didn't start"; lf.log("    no more listing pages this run: browser didn't start"); break
+                    self.opened += 1
+                    try:
+                        d = geo_gate.read_listing(pg, r["maps"])
+                        if not d.pop("complete"): raise geo_gate.PageNotRead("listing half loaded")
+                        self.d[self.id(r)] = dict(d, name=r.get("name", ""), maps=r["maps"], when=time.strftime("%Y-%m-%d")); self.misses = 0
+                    except Exception as e:
+                        self.misses += 1; err = str(e).split("\n")[0][:80]; lf.log("    listing page failed: %s (%s)" % (r.get("name", "")[:40], err))
+                        if self.misses >= 4: self.stopped = err; lf.log("    4 listing pages failed in a row: no more pages this run"); break
+                        try: b.close()
+                        except Exception: pass
+                        time.sleep(5); b, pg = open_browser(p)
+                    if self.opened % 20 == 0: self.save()
+                    time.sleep(2)
+            finally:
+                self.save()
+                try: b.close()
+                except Exception: pass
+        return self.opened - n0
+
+    def fill(self, rows, limit=0):
+        """Give rows without a website the one we know (opening up to `limit` pages first)."""
+        if limit: self.open([r for r in rows if not self.domain(r)], limit)
+        for r in rows:
+            if not r.get("domain") and self.domain(r): r["domain"] = self.domain(r); r["domain_from"] = "listing page"
+            if not r.get("gbp_category") and (self.page(r) or {}).get("category"): r["gbp_category"] = self.page(r)["category"]
+
+
 def far(maps_url, city):
     """Cheap pre-filter before any site check: the pin alone says 16 km+ from the town centre."""
     d = geo_gate.decide(city, maps_url)
     return d["geo_ok"] is False and d["geo_dist_km"] is not None
 
 
+def open_browser(p, tries=2):
+    """12-31: a browser that won't start (Mac asleep: launch timeout 180 s) must not crash the refill. (None, None) = gave up."""
+    for i in range(tries):
+        b = None
+        try: b = p.chromium.launch(headless=True); return b, b.new_page(locale="en-US", user_agent=UA)
+        except Exception as e:
+            lf.log("  browser didn't start (try %d of %d): %s" % (i + 1, tries, str(e).split("\n")[0][:80]))
+            try: b.close()
+            except Exception: pass
+            time.sleep(5)
+    return None, None
+
+
 def geo_check(recs, save=True):
     """City-match gate (Cornifer 12-07, MAPS-WINNING-EMAIL-SPEC.md s7): open each lead's own place page (one headless
     browser), read the address (+ its review count), store the geo_* fields. Leads that fail are NOT saved to
-    leads.json (so a later search of their real town can find them properly); they're logged to seo/geo_dropped.json."""
+    leads.json (so a later search of their real town can find them properly); they're logged to seo/geo_dropped.json.
+    12-31 (Hermes 1231-150520-41ce): a page that didn't load is not a wrong town. Those rows wait in seo/geo_retry.json
+    and the next run() tries again; after GEO_TRIES failed reads (Mac offline doesn't count) they are dropped for real.
+    If the browser itself won't start, every row not read yet waits there too (not counted), and the run finishes normally."""
     from playwright.sync_api import sync_playwright
-    keep, drop = [], []
+    keep, drop, retry = [], [], []
     with sync_playwright() as p:
-        b = p.chromium.launch(headless=True); pg = b.new_page(locale="en-US", user_agent=UA)
+        b, pg = open_browser(p)
         try:
             for rec in recs:
                 pre = geo_gate.decide(rec["city"], rec.get("my_maps"))
                 if pre["geo_ok"] is False or not rec.get("my_maps"):
                     rec.update(pre if rec.get("my_maps") else dict(pre, geo_ok=False, geo_reason="no listing URL"))
+                elif pg is None:                                      # no browser: not read, not counted as a failed read
+                    rec.update(pre, geo_ok=False, geo_reason="not read: browser didn't start"); retry.append(rec)
                 else:
                     try:
                         addr, revs = geo_gate.read_place(pg, rec["my_maps"])
@@ -144,21 +227,56 @@ def geo_check(recs, save=True):
                         if revs is not None: rec["my_reviews"] = revs
                     except Exception as e:
                         # fail closed (not kept), but relaunch so one browser crash doesn't fail every lead after it
-                        rec.update(pre, geo_ok=False, geo_reason="page failed: %s" % str(e).split("\n")[0][:60])
+                        err = str(e).split("\n")[0]
+                        if not OFFLINE.search(err): rec["geo_tries"] = rec.get("geo_tries", 0) + 1
+                        rec.update(pre, geo_ok=False, geo_reason="page failed: %s" % err[:60])
+                        if rec.get("geo_tries", 0) < GEO_TRIES: retry.append(rec)
                         try: b.close()
                         except Exception: pass
-                        time.sleep(5); b = p.chromium.launch(headless=True); pg = b.new_page(locale="en-US", user_agent=UA)
+                        time.sleep(5); b, pg = open_browser(p)
                     time.sleep(2)
-                (keep if rec.get("geo_ok") is True else drop).append(rec)
+                if rec.get("geo_ok") is True: rec.pop("geo_tries", None); keep.append(rec)
+                elif not any(r is rec for r in retry): drop.append(rec)
         finally:
             try: b.close()
             except Exception: pass
     if drop and save:
         old = lf.jload(GEO_DROPPED, []); lf.jsave(GEO_DROPPED, old + [dict(domain=r["domain"], name=r.get("name"), query=r["query"], city=r["city"],
                  email=r.get("email"), searched=r.get("searched"), **{k: v for k, v in r.items() if k.startswith("geo_")}) for r in drop])
-    lf.log("city-match gate: %d of %d new leads pass, %d dropped (wrong town) -> %s" % (len(keep), len(recs), len(drop), GEO_DROPPED))
+    if save:                                                      # rows tried now leave the retry file unless they failed again
+        seen = {r["domain"] for r in recs}; waiting = lf.jload(GEO_RETRY, [])
+        left = [r for r in waiting if r["domain"] not in seen] + retry
+        if left != waiting or retry: lf.jsave(GEO_RETRY, left)
+    lf.log("city-match gate: %d of %d new leads pass, %d dropped (wrong town) -> %s, %d page failures wait for the next run" % (len(keep), len(recs), len(drop), GEO_DROPPED, len(retry)))
     for r in drop[:15]: lf.log("  drop %-30s %s" % (r["domain"][:30], r.get("geo_reason")))
     return keep
+
+
+def site_and_email(recs):
+    """The recs with a good website AND an email printed on it (email filled in)."""
+    lf.log("checking %d new businesses: good website? email on site?" % len(recs))
+    sys.path.insert(0, os.path.join(HERE, "ownerfinder")); import website
+    from concurrent.futures import ThreadPoolExecutor
+    acache = site_audit.load_cache()
+    def check(rec):
+        d = rec["domain"]
+        try:
+            a = acache.get(d) or site_audit.audit(d); acache[d] = a
+            if not good_site(a): return None
+            pages = website.crawl(d, rec["website"]); ex = website.extract(pages, set(), d)
+            ems = [e for e in ex.get("emails", []) if not re.search(r"noreply|no-reply|example|wix|sentry|godaddy|wordpress", e)]
+            if not ems:
+                e = printed_email(pages, ex, d)
+                if not e: return None
+                rec.update(email=e, email_source="printed on their site (finder)"); return rec
+            rec["email"] = sorted(ems, key=lambda e: (not re.match(r"(info|office|contact|hello|admin)@", e), len(e)))[0]
+            return rec
+        except Exception: return None
+    with ThreadPoolExecutor(12) as ex_: kept = [r for r in ex_.map(check, recs) if r]
+    try: json.dump(acache, open(site_audit.CACHE, "w"))
+    except Exception: pass
+    lf.log("  %d of %d new businesses have a good site + an email on it" % (len(kept), len(recs)))
+    return kept
 
 
 PLACE_START = re.compile(r"south(ern)?(west|east)?(florida|fl)?|(palm|vero|delray|boynton|pompano|miami|deerfield)beach|west(palm(beach)?|on)|north|miami|florida|fla|naples|broward|dade|coral(springs|gables)?|"
@@ -225,6 +343,11 @@ def run(a):
     cache = lf.jload(MAPS, {}); found = lf.jload(LEADS, []); have = {x["domain"] for x in found}; new = []; extra = []
     have |= {x["lead"]["domain"] for x in lf.jload(os.path.join(OUT, "niche_dropped.json"), []) if x.get("lead", {}).get("domain")}   # 12-07 (head 72fa): wrong-niche drops never come back
     sent, desk_, previews, bl = lf.exclusions(); excl = set(sent) | set(bl) | set(desk_)
+    waiting = lf.jload(GEO_RETRY, [])                             # 12-31: listing page failed to load last time -> read it again below
+    retry = [x for x in waiting if x["domain"] not in have and x["domain"] not in excl]
+    if len(retry) != len(waiting): lf.jsave(GEO_RETRY, retry)
+    have |= {x["domain"] for x in retry}
+    sites = Sites(cache); pages = getattr(a, "pages", PAGE_CAP)
     for k in order[: a.groups]:
         niche, city = k; q = "%s %s" % (niche, city.replace(" FL", ", FL"))
         # 2026-12-07: PRIMARY rank = map centred on the town (safe to quote with "in <town>"); the old
@@ -246,6 +369,8 @@ def run(a):
             except Exception: res_old = None
         old_pos = {r["place_id"] or r["name"]: r["pos"] for r in (res_old or [])}
         for r in res: r["pos_nocoord"] = old_pos.get(r["place_id"] or r["name"]) if res_old is not None else (None if centre else r["pos"])
+        # 12-31: no Website button on the card -> the site we already know, else the listing's own page (max `pages` per run; backlog() gets the rest)
+        sites.fill([r for r in res if r["pos"] <= MAX_POS and not r["domain"] and not far(r["maps"], city)], pages - sites.opened)
         cache[q] = dict(when=time.strftime("%Y-%m-%d"), rank_method=method, centre=centre, results=res,
                         results_nocoord=res_old); done.add(k)
         top3 = [r for r in res if r["pos"] <= 3]
@@ -256,6 +381,7 @@ def run(a):
             if hit["pos"] <= 3 or hit["pos"] > MAX_POS: continue    # top 3: nothing to sell; past #20: weak/irrelevant result
             comps = [r for r in top3 if r["domain"] != biz["domain"]][:3]
             if len(comps) < 2: continue
+            if niche_rules.trade_check(dict(biz, niche=niche, maps_name=hit["name"], gbp_category=hit.get("gbp_category")))[0] is False: continue   # 12-29: wrong trade
             if far(hit.get("maps"), city): continue                # 12-07 city-match gate: pin 16 km+ from the town = wrong market
             rec = dict(biz, query=q, searched=time.strftime("%Y-%m-%d"), pos=(hit["pos"] if hit else None), shown=len(res),
                        rank_method=method, pos_nocoord=hit.get("pos_nocoord"), place_id=hit.get("place_id"),
@@ -265,10 +391,11 @@ def run(a):
         pool_domains = {b["domain"] for b in groups[k]}
         for r in res:                                             # everyone else Google showed: new businesses, email found later
             d = r["domain"]
-            if not d or r["pos"] <= 3 or r["pos"] > MAX_POS or d in have or d in pool_domains or d in excl or any(c in d for c in lf.CHAINS): continue
+            if not d or (sites.page(r) or {}).get("closed") or r["pos"] <= 3 or r["pos"] > MAX_POS or d in have or d in pool_domains or d in excl or any(c in d for c in lf.CHAINS): continue
             if chain_rules.check(dict(domain=d), site=False)[0] is False: continue   # 12-08 head a87e: chain/franchise (known brand or 5+ Maps listings)
             comps = [c for c in top3 if c["domain"] != d][:3]
             if len(comps) < 2: continue
+            if niche_rules.trade_check(dict(domain=d, website="https://" + d, niche=niche, maps_name=r["name"], gbp_category=r.get("gbp_category")))[0] is False: continue   # 12-29: Google pads small-town lists (sandal shop under tax prep)
             if far(r["maps"], city): continue                      # 12-07 root-cause fix: extras were saved with city=query town wherever they were
             extra.append(dict(domain=d, website="https://" + d, name=r["name"], maps_name=r["name"], niche=niche, city=city, email="", source="maps-seo",
                               query=q, searched=time.strftime("%Y-%m-%d"), pos=r["pos"], shown=len(res), my_maps=r["maps"],
@@ -280,29 +407,8 @@ def run(a):
         time.sleep(25)                                            # gentle: Google throttles automated Maps searches
     lf.jsave(MAPS, cache); lf.jsave(DONE_GROUPS, sorted(list(x) for x in done))
     if extra:
-        lf.log("checking %d new businesses: good website? email on site?" % len(extra))
-        sys.path.insert(0, os.path.join(HERE, "ownerfinder")); import website
-        from concurrent.futures import ThreadPoolExecutor
-        acache = site_audit.load_cache()
-        def check(rec):
-            d = rec["domain"]
-            try:
-                a = acache.get(d) or site_audit.audit(d); acache[d] = a
-                if not good_site(a): return None
-                pages = website.crawl(d, rec["website"]); ex = website.extract(pages, set(), d)
-                ems = [e for e in ex.get("emails", []) if not re.search(r"noreply|no-reply|example|wix|sentry|godaddy|wordpress", e)]
-                if not ems:
-                    e = printed_email(pages, ex, d)
-                    if not e: return None
-                    rec.update(email=e, email_source="printed on their site (finder)"); return rec
-                rec["email"] = sorted(ems, key=lambda e: (not re.match(r"(info|office|contact|hello|admin)@", e), len(e)))[0]
-                return rec
-            except Exception: return None
-        with ThreadPoolExecutor(12) as ex_: kept = [r for r in ex_.map(check, extra) if r]
-        try: json.dump(acache, open(site_audit.CACHE, "w"))
-        except Exception: pass
-        lf.log("  %d of %d new businesses have a good site + an email on it" % (len(kept), len(extra)))
-        new += kept
+        new += site_and_email(extra)
+    if retry: lf.log("retrying %d leads whose listing page failed to load last time" % len(retry)); new = retry + new
     if new:                                                       # 12-07 city-match gate (spec s7): read each listing's address, keep only geo_ok=True
         new = geo_check(new)
     if new and a.reviews:
@@ -332,6 +438,7 @@ def rematch(a):
     sent, desk_, previews, bl = lf.exclusions(); found = lf.jload(LEADS, []); have = {x["domain"] for x in found}
     have |= {x["lead"]["domain"] for x in lf.jload(os.path.join(OUT, "niche_dropped.json"), []) if x.get("lead", {}).get("domain")}
     have |= {x["domain"] for x in lf.jload(GEO_DROPPED, []) if x.get("domain")}          # failed the city check before: no retry
+    have |= {x["domain"] for x in lf.jload(GEO_RETRY, []) if x.get("domain")}            # page failed: run() retries these itself
     stat = collections.Counter(); new = []
     for d, r in P.items():
         if d in have or d in sent or d in bl or d in desk_ or any(c in d for c in lf.CHAINS): continue
@@ -372,6 +479,82 @@ def rematch(a):
     lf.log("rematch: added %d leads (total %d) -> %s" % (len(new), len(found), LEADS)); return new
 
 
+def backlog(a):
+    """12-31 (Garbo 1231-211424-ed4b): the businesses run() skipped because their card had no Website button. No new searches: open each
+    listing once, read its site and address, keep the search whose town and trade really are theirs, then run()'s gates. The saved rank
+    is old, so every lead is flagged rank_recheck (the sender re-pulls it live, or doesn't send). Each listing is decided once
+    ('backlog' in seo/place_sites.json). Caller must hold .seofinder.lock (seo_refill.py does)."""
+    cache = lf.jload(MAPS, {}); sites = Sites(cache); found = lf.jload(LEADS, []); have = {x["domain"] for x in found}
+    have |= {x["lead"]["domain"] for x in lf.jload(os.path.join(OUT, "niche_dropped.json"), []) if x.get("lead", {}).get("domain")}
+    have |= {x["domain"] for x in lf.jload(GEO_RETRY, []) if x.get("domain")}
+    sent, desk_, previews, bl = lf.exclusions(); excl = set(sent) | set(bl) | set(desk_)
+    want = [t.strip().lower() for t in a.trades.split(",") if t.strip()]; B = {}
+    for niche, city in lf.jload(DONE_GROUPS, []):
+        if maps_priority(niche) < 0 or (want and niche.lower() not in want): continue
+        q = "%s %s" % (niche, city.replace(" FL", ", FL")); c = cache.get(q)
+        for r in (c or {}).get("results") or []:
+            i = sites.id(r)
+            if not i or (r.get("domain") and not r.get("domain_from")) or not 3 < r["pos"] <= MAX_POS or (sites.d.get(i) or {}).get("backlog"): continue
+            B.setdefault(i, dict(r, spots=[]))["spots"].append((niche, city, q, r["pos"], c, r.get("pos_nocoord")))
+    stat = collections.Counter(); todo = []
+    for i, r in B.items():
+        r["spots"] = [x for x in r["spots"] if not far(r["maps"], x[1])]
+        d = sites.domain(r)
+        if not r["spots"]: stat["pin 16 km+ from every town"] += 1
+        elif d and (d in have or d in excl): stat["site known, already have it / contacted"] += 1
+        else: todo.append(r)
+    rank = lambda r: min((want.index(x[0].lower()) if want else -maps_priority(x[0])) for x in r["spots"])
+    random.Random(7).shuffle(todo); todo.sort(key=rank)          # shuffled inside a trade, so a test batch predicts the rest
+    lf.log("backlog: %d listings without a website on the card, %d worth opening%s" % (len(B), len(todo), "" if not stat else " (%s)" % ", ".join("%s %d" % (k, v) for k, v in stat.items())))
+    batch = todo[: a.limit]; sites.open(batch, a.limit); chain_rules._maps = None; stat = collections.Counter(); extra = []
+    def out(r, why):
+        stat[why] += 1; sites.d[sites.id(r)]["backlog"] = "%s %s" % (time.strftime("%Y-%m-%d"), why)
+    read = [r for r in batch if sites.page(r)]
+    for r in read:
+        pg = sites.page(r); d = pg["domain"]
+        if not d: out(r, "no website"); continue
+        stat["(has a website)"] += 1
+        if pg.get("closed"): out(r, "closed on Google"); continue
+        if d in have or d in excl: out(r, "already have it / contacted"); continue
+        if any(c in d for c in lf.CHAINS) or chain_rules.check(dict(domain=d), site=False)[0] is False: out(r, "chain"); continue
+        best = None; why = "wrong town"
+        for niche, city, q, pos, c, nocoord in sorted(r["spots"], key=lambda x: (-maps_priority(x[0]), x[3])):
+            geo = geo_gate.decide(city, r["maps"], address=pg["address"], address_read=True)
+            if geo["geo_ok"] is not True: continue
+            comps = [dict(x) for x in c["results"] if x["pos"] <= 3 and x.get("domain") != d][:3]; sites.fill(comps)
+            rec = dict(domain=d, website="https://" + d, name=r["name"], maps_name=r["name"], niche=niche, city=city, email="", source="maps-seo",
+                       source_note="backlog ed4b", query=q, searched=c.get("when", ""), pos=pos, shown=len(c["results"]), my_maps=r["maps"],
+                       rank_method=c.get("rank_method", "nocoord"), pos_nocoord=nocoord, place_id=sites.id(r), my_reviews=pg.get("reviews"),
+                       gbp_category=r.get("gbp_category") or pg.get("category"), competitors=comps, **geo,
+                       rank_recheck="cached rank from %s (backlog); re-pull the Maps rank right before any number goes into an email" % c.get("when", "?"))
+            if len(comps) < 2: why = "<2 competitors"; continue
+            if niche_rules.trade_check(rec)[0] is False: why = "wrong trade"; continue
+            best = rec; break
+        if not best: out(r, why); continue
+        have.add(d); extra.append((r, best))
+    kept = site_and_email([x[1] for x in extra]) if extra else []; new = []
+    for r, rec in extra:
+        if not any(k is rec for k in kept): out(r, "site not good, or no email on it"); continue
+        sites.fill(rec["competitors"], limit=3)                   # a top-3 card can be their own second listing (niche rule 5)
+        ok = niche_rules.check(rec)
+        if ok[0] is not False: ok = chain_rules.check(rec)
+        if ok[0] is False: out(r, "trade / chain rule"); lf.log("  drop %-30s %s" % (rec["domain"][:30], ok[1])); continue
+        out(r, "LEAD"); new.append(rec)
+    owners = lf.find_owners(new) if new and a.owners else {}
+    for rec in new:
+        o = rec["owner"] = owners.get(rec["domain"]); o = o or {}
+        rec["score"] = lf.tier(rec["niche"]) * 2 + (4 if rec["pos"] > 10 else 2) + (5 if o.get("owner_first") else 0) + (4 if (o.get("email_basis") or "").startswith("found-on-site") else 0)
+    if a.dry_run:                                                 # keep what the pages said, forget the verdicts
+        for r in read: sites.d[sites.id(r)].pop("backlog", None)
+    sites.save()
+    if a.out: json.dump(new, open(a.out, "w"), indent=1)
+    lf.log("backlog: %d pages opened, %d listings read | %s" % (sites.opened, len(read), ", ".join("%s %d" % x for x in stat.most_common())))
+    if new and not a.dry_run:
+        found = lf.jload(LEADS, []); old = {x["domain"] for x in found}; new = [x for x in new if x["domain"] not in old]   # fresh read: other jobs write here
+        found = sorted(found + new, key=pool_order); lf.jsave(LEADS, found); build_desk(found)
+    lf.log("new SEO leads: %d%s (total %d) -> %s" % (len(new), " (DRY RUN, not saved)" if a.dry_run else "", len(found), DESK)); return new
+
+
 def rank_text(rec):
     return ("#%d" % rec["pos"]) if rec.get("pos") else "not in the top %d" % rec.get("shown", 20)
 
@@ -389,10 +572,12 @@ table{{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;ov
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd")
-    r = sub.add_parser("run"); r.add_argument("--groups", type=int, default=12); r.add_argument("--owners", action="store_true"); r.add_argument("--reviews", action="store_true")
+    r = sub.add_parser("run"); r.add_argument("--groups", type=int, default=12); r.add_argument("--owners", action="store_true"); r.add_argument("--reviews", action="store_true"); r.add_argument("--pages", type=int, default=PAGE_CAP)
+    k = sub.add_parser("backlog"); k.add_argument("--trades", default=""); k.add_argument("--limit", type=int, default=100); k.add_argument("--owners", action="store_true"); k.add_argument("--dry-run", action="store_true", dest="dry_run"); k.add_argument("--out", default="")
     m = sub.add_parser("rematch"); m.add_argument("--dry-run", action="store_true", dest="dry_run"); m.add_argument("--out", default="")
     sub.add_parser("desk"); a = ap.parse_args()
     if a.cmd == "run": run(a)
+    elif a.cmd == "backlog": backlog(a)
     elif a.cmd == "rematch": rematch(a)   # head 1208-151949-be31  # hourly from launchd: no tab
     elif a.cmd == "desk": build_desk(lf.jload(LEADS, [])); subprocess.run(["open", "-a", "Google Chrome", DESK])
     else: print(__doc__)

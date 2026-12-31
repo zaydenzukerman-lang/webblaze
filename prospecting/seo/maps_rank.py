@@ -14,6 +14,7 @@ Why (2026-12-07, head task 1207-012133): exact ranks went into emails that weren
        rows: [{pos, name, place_id, cid, pin, rating, reviews, category, website, domain, maps}]
        method = "centre" when lat/lng given, else "nocoord" (old seofinder way)
   rank_both(query, city=None, lat=None, lng=None, target=None)  -> {"centre": {...}, "nocoord": {...}}
+  search_agreed(query, lat, lng, [place_id, domain]) -> search() pulled until two runs agree (use before quoting a rank)
   city_centre("Coral Terrace FL") -> (lat, lng) or None     (Nominatim, cached in seo/city_centers.json)
   find(rows, target)  target = listing ID (0x..:0x..), CID, domain, or a name substring
 
@@ -131,6 +132,18 @@ def listing_id(href):
     return m.group(1) if m else None
 
 
+PLACE_SITES = os.path.join(HERE, "place_sites.json")   # listing id -> website read off the listing's own page (seofinder writes it)
+_PS = (None, {})
+def _place_sites():
+    global _PS
+    try:
+        t = os.path.getmtime(PLACE_SITES)
+        if t != _PS[0]: _PS = (t, json.load(open(PLACE_SITES)))
+    except Exception:
+        pass
+    return _PS[1]
+
+
 def search(query, lat=None, lng=None, max_scrolls=14, page=None):
     """One signed-out headless Maps search. Positions skip Sponsored cards and count each listing ID once."""
     q = urllib.parse.quote(query)
@@ -204,6 +217,8 @@ def search(query, lat=None, lng=None, max_scrolls=14, page=None):
                "rating": rating, "reviews": reviews, "category": (c.get("cat") or "").strip() or None,
                "website": web, "domain": urllib.parse.urlparse(web).netloc.lower().removeprefix("www.") if web else "",
                "maps": c.get("href") or ""}
+        if not web and lid:                 # 12-31: some trades' cards have no Website button; use the site we read off the listing page before
+            row["domain"] = (_place_sites().get(lid) or {}).get("domain") or ""
         if c.get("ad"):
             out["ads"].append(row)          # kept for the record, never given a position
             continue
@@ -230,6 +245,48 @@ def find(rows, target):
         if t in r["name"].lower():
             return r
     return None
+
+
+def search_agreed(query, lat, lng, targets, tol=2, gap=5, _search=None, split=None):
+    """search() until two pulls agree on the target's position (2 pulls, a 3rd only if they differ by more than `tol`).
+    Why (2026-12-30, 49 night pulls of 7 searches): Google sometimes serves another version of the same list. 4 of 49 pulls
+    put the target 7+ spots off (Accumar 5,4,5,4,19,5...). targets = [listing ID, domain, ...], first hit wins.
+    Returns the pull holding the middle position, same shape as search(), plus:
+      pulls = every position seen (None = not in the list), agreed = True if two pulls are within `tol` (or both miss).
+    split = 3: two pulls on different sides of the top 3 (#3 and #5) don't count as agreeing, so a 3rd is pulled.
+    A crash or an empty list is never counted as a pull. Captcha = stop at once and return what we have.
+    No good pull at all: raises the last error, or returns the blocked/empty result like search() does."""
+    fn = _search or search
+    good, bad, err = [], None, None
+    for n in range(4):                       # up to 3 good pulls + 1 spare for a dead browser
+        if n:
+            time.sleep(gap)
+        try:
+            r = fn(query, lat, lng)
+        except Exception as e:
+            err = e
+            continue
+        if r.get("blocked"):
+            bad = r
+            break
+        if not r.get("rows"):
+            bad = r
+            continue
+        hit = next((h for h in (find(r["rows"], t) for t in targets if t) if h), None)
+        good.append((hit["pos"] if hit else None, r))
+        v = [9999 if p is None else p for p, _ in good]
+        same_side = split is None or len({x <= split for x in v}) == 1
+        if len(good) == 3 or (len(good) == 2 and abs(v[0] - v[1]) <= tol and same_side):
+            break
+    if not good:
+        if bad is None:
+            raise err
+        return bad
+    v = sorted(((9999 if p is None else p), i) for i, (p, _) in enumerate(good))
+    res = good[v[len(v) // 2][1]][1]         # middle of 3; of 2, the worse one (never oversells)
+    res["pulls"] = [p for p, _ in good]
+    res["agreed"] = any(b[0] - a[0] <= tol for a, b in zip(v, v[1:]))
+    return res
 
 
 def rank_both(query, city=None, lat=None, lng=None, target=None, max_scrolls=14, gap=6):

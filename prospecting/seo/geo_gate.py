@@ -23,7 +23,7 @@ Gate (a lead may only be loaded/queued when geo_ok is True):
                                           read addresses for unloaded sendable leads (headless, one browser) and write
                                           the verdicts to seo/geo_ok.json (sidecar; seo/leads.json is not rewritten)
 """
-import json, math, os, re, sys, time
+import json, math, os, re, sys, time, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__)); PROS = os.path.dirname(HERE)
 SIDECAR = os.path.join(HERE, "geo_ok.json")
@@ -186,29 +186,90 @@ def decide(town, maps_url=None, pin=None, address=None, address_read=False):
 
 
 # ---------- place page ----------
-def read_place(page, url, timeout=15000):
-    """Open a listing page in an existing Playwright page -> (address_text or None, review_count or None)."""
+class PageNotRead(RuntimeError):
+    """The listing itself was never on screen (cookie page, captcha, nothing loaded). Callers treat it as a failed read:
+    no verdict, NEVER 'no address shown'."""
+
+
+def _on_consent(page):
+    return bool(re.match(r"https?://consent\.", page.url or ""))
+
+
+def pass_consent(page, timeout=20000):
+    """2026-12-30 (Hermes 1230-050227-12a2): from an EU IP every fresh browser gets Google's cookie page instead of the
+    listing. Click it away and wait for the redirect to the listing; raise PageNotRead if we're still on it at the end.
+    The cookie page reloads itself once, so a click can die mid-reload: keep trying until the timeout."""
+    if not _on_consent(page): return
+    sels = ('button[aria-label*="Reject"]', 'button[aria-label*="Accept"]', 'form[action*="consent"] button')
+    end = time.monotonic() + timeout / 1000.0; n = 0; err = ""
+    while _on_consent(page) and time.monotonic() < end:
+        try:
+            page.locator(sels[n % len(sels)]).first.click(timeout=2500)
+            page.wait_for_url(lambda u: not re.match(r"https?://consent\.", u), timeout=5000, wait_until="domcontentloaded")
+        except Exception as e:
+            err = str(e).split("\n")[0][:60]
+            if page.is_closed(): raise
+            page.wait_for_timeout(400)
+        n += 1
+    if _on_consent(page): raise PageNotRead("still on Google's cookie page (%s)" % (err or "no button found"))
+
+
+def own_site(href):
+    """Domain behind a listing's website link, '' for Google / social pages (not the business's own site)."""
+    u = urllib.parse.urlparse(href or "")
+    if re.search(r"(^|\.)google\.[a-z.]+$", u.netloc.lower()) and u.path == "/url":
+        u = urllib.parse.urlparse((urllib.parse.parse_qs(u.query).get("q") or [""])[0])
+    d = u.netloc.lower().split(":")[0].removeprefix("www.")
+    return "" if re.search(r"(^|\.)(google\.[a-z.]+|facebook\.com|instagram\.com|youtube\.com|tiktok\.com|linkedin\.com|twitter\.com|x\.com)$", d) else d
+
+
+def read_listing(page, url, timeout=15000):
+    """Open a listing page -> dict(address, reviews, domain, category, closed, complete). 12-31 (Garbo 1231-211424-ed4b): for some
+    trades Google's search cards have no Website button, but the listing page always has the link (a[data-item-id="authority"]).
+    complete=False = the page never finished loading, so 'no website' / 'not closed' prove nothing. Not loaded = PageNotRead."""
     page.goto(url, timeout=timeout, wait_until="domcontentloaded")
-    addr = None
+    pass_consent(page)
+    out = dict(address=None, reviews=None, domain="", category="", closed="", complete=False)
     try:
         page.wait_for_selector('button[data-item-id="address"], h1', timeout=6000)
+    except Exception:
+        raise PageNotRead("listing did not load")
+    if _on_consent(page) or "/sorry/" in page.url:
+        raise PageNotRead("cookie page or captcha instead of the listing")
+    try:
+        page.wait_for_function("() => document.body.innerText.includes('Suggest an edit')", timeout=6000); out["complete"] = True
     except Exception:
         pass
     page.wait_for_timeout(1200)
     try:
         el = page.query_selector('button[data-item-id="address"]')
         if el:
-            addr = (el.get_attribute("aria-label") or el.inner_text() or "").strip() or None
+            out["address"] = (el.get_attribute("aria-label") or el.inner_text() or "").strip() or None
     except Exception:
         pass
-    reviews = None
+    try:
+        el = page.query_selector('a[data-item-id="authority"]'); out["domain"] = own_site(el.get_attribute("href")) if el else ""
+        el = page.query_selector("button.DkEaL"); out["category"] = (el.inner_text() or "").strip() if el else ""
+    except Exception:
+        out["complete"] = False
     try:
         t = page.inner_text("body")
         m = re.search(r"\d\.\d\s*\(([\d,]+)\)", t) or re.search(r"([\d,]+) reviews?", t)
-        if m: reviews = int(m.group(1).replace(",", ""))
+        if m: out["reviews"] = int(m.group(1).replace(",", ""))
+        el = page.query_selector("h1.DUwDvf"); name = (el.inner_text() or "").strip() if el else ""
+        own = t[max(t.find(name), 0):].split("Suggest an edit")[0][:2500]        # this listing's own block, not 'people also search for'
+        m = re.search(r"(?im)^\W*(temporarily|permanently) closed\W*$", own)
+        if m: out["closed"] = m.group(1).lower() + " closed"
     except Exception:
         pass
-    return addr, reviews
+    return out
+
+
+def read_place(page, url, timeout=15000):
+    """Open a listing page in an existing Playwright page -> (address_text or None, review_count or None).
+    address None = the listing loaded and shows no address. Listing not loaded = PageNotRead."""
+    d = read_listing(page, url, timeout)
+    return d["address"], d["reviews"]
 
 
 # ---------- sidecar (verdicts for leads saved before the gate existed) ----------

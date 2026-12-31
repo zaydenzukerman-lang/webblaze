@@ -15,6 +15,31 @@
      and zero employment on their own site.) Leads whose category does NOT name the specialty passed the older
      headline/focus rule instead and are not touched here. Unreadable or near-empty homepage = keep (no evidence).
 
+  4. any niche in FAMILY (2026-12-29, Cornifer): Google pads small-town lists with unrelated businesses, and the niche is only the
+     search they showed up in ('tax preparation service Islamorada' gave a sandal shop, a museum and a motel). If the GBP category
+     doesn't belong to the niche's family, the Maps name, homepage title or an <h1> must, else drop as 'wrong trade'.
+     No category on the record = rule doesn't apply. Unreadable homepage: a vague category ('Store', 'Contractor') is kept, a
+     clearly different one is dropped.
+     4b. 'water treatment' (2026-12-29, Hermes 1229-212458-db8e): boat watermaker / desalination makers carry a normal water category
+     ('Water purification company') but sell machines worldwide. Name, title or an <h1> says watermaker / desalination = drop, unless
+     one of them also shows home water work (softener, whole house, well water, drinking water).
+     4c. home trades in BOAT_NICHE (2026-12-30, Cornifer, from Hermes 1229-212642-6b02): name, title or an <h1> says boat / yacht /
+     marine / vessel = drop (yacht plumbers, marine electricians), unless one of them also shows land work (residential, home, dock,
+     seawall, boat lift, marine construction...). Works without a GBP category. 'Marine veteran owned' doesn't count as boat.
+     4d. dental specialties (2026-12-30, Cornifer): Google's own category can overclaim (2 'Periodontist' listings with no gum care on
+     their site). If the name, homepage and services page never mention the pitched specialty, drop as 'dental focus'. Unreadable,
+     near-empty or cut-off (60,000 chars) pages = keep, no evidence. General dentists who do offer the service stay in.
+
+     4e. attorney niches (2026-12-31, Cornifer): were skipped by rule 4, and rule 3 only looks at leads whose category IS legal, so
+     'personal injury attorney Marathon' let in a dessert shop, a plumber and an urgent care. Now in FAMILY; rule 3 still runs after it.
+
+     4f. med spa (2026-12-31, Cornifer): any 'spa' matched the family, so massage spas, day spas, hammams and a post-op care home
+     got in. When Google's category isn't a med spa / skin / laser / cosmetic one (MEDSPA_CAT), the name or homepage must say med spa or show 2 med spa treatments, else drop. An
+     unreadable homepage fails too: the category itself already says it's something else.
+
+  5. any niche (2026-12-29, Cornifer, found 12-12): the lead's own website is already on a top-3 Maps card (a second office, or the
+     doctor's personal listing next to the practice's). The email would tell them they're below themselves, so not pickable.
+
 check(L) -> (ok, why). ok=None means the rule doesn't apply to this niche.
 An unreadable / empty homepage FAILS the men's-health rule (head: 'else drop'); for senior living it passes
 (the rule only drops on a positive placement/referral match).
@@ -163,7 +188,7 @@ def site_text(domain, url=None, refresh=False):
                     pass
     with _lock:
         _acache[domain] = r
-        if not readonly():
+        if not readonly() and not r["err"]:      # 12-30: never save a failed read (a country block or a dead Wi-Fi would stick forever)
             tmp = "%s.%d.tmp" % (ACACHE, threading.get_ident())
             with open(tmp, "w") as f:
                 json.dump(_acache, f)
@@ -194,7 +219,158 @@ def atty_check(L, refresh=False):
         cat, (" and practice-areas page " + st["pa_url"]) if st["pa_url"] else " (no practice-areas page found)", niche.replace(" attorney", ""))
 
 
+# rule 4: niche regex -> words that show the business really is in that trade (GBP category, name, title or h1). First match wins.
+_FIN = r"\btax|account|\bcpas?\b|bookkeep|payroll|enrolled agent|\birs\b|financ|wealth|invest|contador|impuesto|contab"
+_BUILD = r"contractor|construct|remodel|renovat|\bbuild|kitchen|\bbath|cabinet|counter ?top|carpent|restor|handyman|home improvement|interior|\btile|\bdesign|closet|millwork|woodwork"
+_DENT = r"dent(al|ist)|orthodon|endodon|periodon|prosthodon|oral|maxillofacial|root canal|implant|smile|\bdds\b|\bdmd\b|tooth|teeth"
+_LAW = r"attorney|lawyer|\blaws?\b|\blaw ?(office|firm|group)|legal|abogad|litigat|\besq"   # 12-31: was \blaw, which also matched 'lawn care'
+FAMILY = [
+    (r"attorney|lawyer", _LAW),   # 12-31: attorney niches had no wrong-trade rule at all (a dessert shop, a plumber and an urgent care came in as injury lawyers)
+    (r"tax prep|cpa firm|accountant|bookkeep", _FIN),
+    (r"financial advisor", _FIN + r"|insur|retire"),
+    (r"insurance", r"insur|seguro|assurance|underwrit|medicare|obamacare|" + _FIN),
+    (r"mortgage", r"mortgage|\bloans?\b|lend|\bbank|credit|financ|home equity|hipotec"),
+    (r"title company", r"\btitle|escrow|closing|real estate|" + _LAW),
+    (r"property management", r"propert|real estate|realt|rental|\bhoa\b|condo|apartment|vacation|association|manage"),
+    (r"orthodon|endodon|periodon|oral surgeon|dentist|dental", _DENT),
+    (r"veterinar", r"\bvet|animal|\bpets?\b|equine|\bcats?\b|\bdogs?\b"),
+    (r"optometr", r"optom|ophthal|\beyes?\b|eye ?care|vision|optic|lasik|retina"),
+    (r"podiatr", r"podiat|\bfoot|\bfeet|ankle"),
+    (r"hearing aid", r"hearing|audiolog|\bear\b"),
+    (r"chiropract", r"chiro|spin(e|al)|physical therap|wellness|pain|rehab|massage|quiropr|injury|medic"),
+    (r"physical therap", r"therap|rehab|physio|sport|wellness|chiro|orthop|medic|pain"),
+    (r"dermatolog|plastic surgeon|med spa|weight loss|family practice", r"dermat|\bskin|plastic|surg|\bspa|medic|weight|wellness|aesthet|esthet|cosmet|clinic|doctor|physician|health|practice|laser|beauty|nutrition|\bdiet|bariatr|hospital"),
+    (r"home care", r"\bcare\b|nurs|health|senior|elder|aging|caregiv|medic"),
+    (r"assisted living|senior living|memory care|nursing home", r"assisted|senior|elder|memory|retire|nurs|\bcare\b|\bliving|\balf\b|aging|health"),   # 12-31
+    (r"pool", r"\bpools?\b|hot tub|\bspas?\b|swim|resurfac|marcite|plaster|" + _BUILD),
+    (r"solar|electric|generator", r"solar|electr|energy|power|generator|lighting|roof|contractor"),
+    (r"hvac|air condition", r"hvac|heating|cooling|\bair\b|a/c|\bac\b|refrigerat|mechanical|plumb|electric|contractor"),
+    (r"plumb", r"plumb|drain|sewer|septic|\bpipe|leak|rooter|water|contractor|hvac"),
+    (r"roof", r"roof|gutter|siding|sheet metal|" + _BUILD),
+    (r"window tint", r"tint|window|\bfilm|wrap|detail|\bauto|\bcar\b"),
+    (r"auto glass|glass shop", r"glass|windshield|mirror|window|glaz|shower|\bauto"),
+    (r"impact window|hurricane shutter|screen enclosure", r"window|shutter|screen|\bdoor|glass|patio|enclosure|awning|hurricane|storm|aluminum|" + _BUILD),
+    (r"auto repair|auto body|towing", r"\bauto|\bcars?\b|mechanic|vehicle|truck|\btow|tire|brake|transmission|collision|body shop|\bpaint|motor|diesel|garage|roadside|wrecker|\boil\b|muffler"),
+    (r"boat repair", r"\bboat|marin[ae]|yacht|outboard|\bship"),
+    (r"marine construction|seawall", r"marin[ae]|seawall|\bdock|\bboat|shoreline|\bpil(e|ing)|bulkhead|\bdredg|engineer|" + _BUILD),
+    (r"security system", r"secur|alarm|camera|surveil|cctv|monitoring|access control|smart home|home automation|low voltage|fire protection"),
+    (r"locksmith", r"lock|\bkeys?\b|secur|\bsafe"),
+    (r"garage door", r"garage|\bdoors?\b|overhead|\bgates?\b"),
+    (r"fence", r"fenc|\bgates?\b|railing|" + _BUILD),
+    (r"pest", r"pest|termite|exterminat|wildlife|mosquito|\bbugs?\b|lawn|animal"),
+    (r"tree|landscap|artificial turf", r"\btree|landscap|lawn|\bturf|garden|arbor|stump|\bgrass|nurser|\bsod\b|yard|irrigat|hardscap|paver|contractor"),
+    (r"moving", r"\bmov(e|er|ers|ing)\b|relocat|storage|haul|transport|freight|logistic|mudan"),
+    (r"pressure wash", r"wash|clean|soft ?wash|janitor|" + _BUILD),
+    (r"water damage|mold", r"water|mold|damage|restor|remediat|flood|fire|dry(ing| out)|clean|environment|inspect|air quality|" + _BUILD),
+    (r"water treatment", r"water|filter|filtration|soften|plumb|\bwell"),
+    (r"applian", r"applian|refrigerat|washer|repair"),
+    (r"home inspect", r"inspect"),
+    (r"interior design|custom closet|cabinet|kitchen|bathroom|general contractor|home builder|flooring|concrete|paving|paint|foundation|stucco|epoxy",
+     r"floor|carpet|\btile|hardwood|concrete|\bpav|asphalt|mason|paint|stucco|plaster|dry ?wall|epoxy|coating|foundation|engineer|waterproof|furnitur|decor|granite|marble|stone|seal ?coat|architect|excavat|home|" + _BUILD),
+]
+# a category too vague to say anything on its own (kept when the homepage can't be read)
+VAGUE = r"^(store|shop|corporate office|company|business|contractor|general contractor|service|services|establishment|office|consultant|supplier|repair service|local business)$"
+
+WATER_BAD = r"\bwater[- ]?makers?\b|\bdesalinat"
+WATER_HOME = r"soften|whole[- ](house|home)|well water|drinking water|home water"
+
+
+BOAT_NICHE = r"plumb|electric|solar|generator|hvac|air condition|water treatment|cabinet|window tint|glass shop|auto glass|towing"
+BOAT_BAD = r"boats?\b|\bboating\b|\byachts?\b|\bvessels?\b|\bmarine\b(?![- ]*(corps?|veterans?|vets?|owned)\b)"
+BOAT_LAND = r"residential|commercial|\bhomes?\b|\bhouse|\bdocks?\b|seawall|boat ?lift|marine (construction|contractor)|outdoor|\bauto\b|\bcars?\b|\b(former|retired|ex)[- ]marine\b"
+DENTAL = [      # niche -> words on the site that show the specialty is really offered
+    (r"endodon", r"endodon|root canal|endodoncia"),
+    (r"oral surg", r"oral (and |& )?(maxillofacial |facial )*surg|maxillofacial|wisdom t(oo|ee)th|extraction|cirug[ií]a (oral|maxilofacial)|extracci"),
+    (r"periodon", r"periodon|gum (disease|graft|surger|treat|care|recession)|gingiv|scaling and root|enc[ií]as"),
+    (r"orthodon", r"orthodon|\bbraces\b|invisalign|aligner|ortodon|frenillos"),
+]
+
+
+def boat_check(L, refresh=False):
+    """Rule 4c. '' or the reason: a boat business filed under a home trade."""
+    if not re.search(BOAT_NICHE, (L.get("niche") or "").lower()): return ""
+    p = fetch((L.get("domain") or "").lower(), L.get("website"), refresh)
+    title = re.sub(r"^\s*home(page)?\s*[-|:\u2013\u2014]|[-|:\u2013\u2014]\s*home(page)?\s*$", " ", p["title"], flags=re.I)   # 'Home - Marine Plumbing Co.' is a menu word
+    s = " | ".join([L.get("maps_name") or L.get("name") or "", title] + [h for h in p["h1"] if h.strip().lower() != "home"])
+    m = re.search(BOAT_BAD, s, re.I)
+    if not m or re.search(BOAT_LAND, s, re.I): return ""
+    return "wrong trade: name, homepage title or h1 says '%s' (boat work, not a home '%s')" % (m.group(0), L.get("niche"))
+
+
+def dental_check(L, refresh=False):
+    """Rule 4d. '' or the reason: a dental specialty the lead's own site never mentions."""
+    niche = (L.get("niche") or "").lower()
+    rx = next((w for k, w in DENTAL if re.search(k, niche)), None)
+    if not rx or re.search(rx, L.get("maps_name") or L.get("name") or "", re.I): return ""
+    st = site_text((L.get("domain") or "").lower(), L.get("website"), refresh)
+    if st["err"] or max(len(st["home"]), len(st["pa"])) < 800 or max(len(st["home"]), len(st["pa"])) >= 60000: return ""
+    if re.search(rx, st["home"] + " | " + st["pa"], re.I): return ""
+    return "dental focus: homepage%s never mention '%s'" % (" and services page " + st["pa_url"] if st["pa"] else "", niche)
+
+
+MEDSPA_CAT = r"medical spa|skin care|laser|dermatolog|plastic surg|cosmetic surg|aesthet|esthetic|botox|facial"
+MEDSPA = r"\bmed(ical|i)?[- ]?spas?\b"
+MEDSPA_WORK = r"botox|dysport|xeomin|dermal filler|\bfillers?\b|injectable|\blaser|micro-?needling|semaglutide|\bprp\b|hydrafacial|morpheus|coolsculpt|chemical peel"
+# 01-01: peels, microneedling and hydrafacials alone = a facial / massage spa (zenkospa.com), so at least one of these must show too
+MEDSPA_MED = r"botox|dysport|xeomin|\bfillers?\b|injectable|\blaser|semaglutide|\bprp\b|morpheus|coolsculpt|\bglp-?1"
+
+
+def medspa_check(L, refresh=False):
+    """Rule 4f. '' or the reason: a massage / day spa (or other business) pitched on 'med spa'."""
+    if not re.search(r"med spa", (L.get("niche") or "").lower()): return ""
+    cat = (L.get("gbp_category") or "").split("\n")[0].strip()
+    name = L.get("maps_name") or L.get("name") or ""
+    if not cat or re.search(MEDSPA_CAT, cat, re.I) or re.search(MEDSPA, name, re.I): return ""
+    st = site_text((L.get("domain") or "").lower(), L.get("website"), refresh)
+    if re.search(MEDSPA, st["home"], re.I): return ""
+    work = {re.sub(r"s$", "", m.group(0).lower()) for m in re.finditer(MEDSPA_WORK, st["home"] + " | " + st["pa"], re.I)}
+    if len(work) >= 2 and re.search(MEDSPA_MED, st["home"] + " | " + st["pa"], re.I): return ""
+    return "wrong trade: GBP '%s', and the name and homepage don't show med spa work%s" % (cat, " (only %s)" % ", ".join(sorted(work)) if work else "")
+
+
+def trade_check(L, refresh=False):
+    """Rule 4. (ok, why); ok=None = rule doesn't apply or no evidence either way."""
+    why = boat_check(L, refresh) or dental_check(L, refresh) or medspa_check(L, refresh)
+    if why: return False, why
+    niche = (L.get("niche") or "").lower(); cat = (L.get("gbp_category") or "").split("\n")[0].strip()
+    rx = next((w for k, w in FAMILY if re.search(k, niche)), None)
+    if re.search(r"water treatment", niche):
+        p = fetch((L.get("domain") or "").lower(), L.get("website"), refresh)
+        s = " | ".join([L.get("maps_name") or L.get("name") or "", p["title"]] + p["h1"])
+        m = re.search(WATER_BAD, s, re.I)
+        if m and not re.search(WATER_HOME, s, re.I):
+            return False, "wrong trade: name, homepage title or h1 says '%s' (watermaker / desalination machines, not home water treatment)" % m.group(0)
+    if not (rx and cat): return None, ""
+    for where, t in (("GBP category", cat), ("Maps name", L.get("maps_name") or L.get("name") or "")):
+        if re.search(rx, t, re.I): return True, "trade rule: %s '%s'" % (where, t[:80])
+    p = fetch((L.get("domain") or "").lower(), L.get("website"), refresh)
+    for where, t in [("title", p["title"])] + [("h1", h) for h in p["h1"]]:
+        if re.search(rx, t, re.I): return True, "trade rule: homepage %s '%s'" % (where, t[:80])
+    if p["ok"] and not (p["title"] or any(p["h1"])):              # ronandsons.com: real security installer, blank <title>, no h1
+        st = site_text((L.get("domain") or "").lower(), L.get("website"), refresh)
+        if st["err"] or len(st["home"]) < 200: return None, "trade rule: no title or h1 and almost no text, kept on no evidence"
+        m = re.search(rx, st["home"], re.I)
+        if m: return True, "trade rule: no title or h1, page text says '%s'" % m.group(0)
+    if not p["ok"] and re.search(VAGUE, cat, re.I): return None, "trade rule: vague category '%s', homepage unreadable, kept" % cat
+    return False, "wrong trade: GBP '%s', and the name%s never show '%s'" % (cat, "" if not p["ok"] else ", homepage title and h1", niche)
+
+
+def _dom(x):
+    return re.sub(r"^(https?://)?(www\.)?", "", (x or "").strip().lower()).split("/")[0].split("?")[0]
+
+
+def own_top3(L):
+    """Rule 5. '' or the reason: one of the top-3 competitor cards links to the lead's own website."""
+    d = _dom(L.get("domain") or L.get("website"))
+    for c in L.get("competitors") or []:
+        if isinstance(c, dict) and d and (c.get("pos") or 99) <= 3 and _dom(c.get("domain")) == d:
+            return "own listing already top 3: '%s' is #%s for this search" % ((c.get("name") or "")[:80], c["pos"])
+    return ""
+
+
 def check(L, refresh=False):
+    why = own_top3(L)
+    if why: return False, why
     niche = (L.get("niche") or "").lower()
     d = (L.get("domain") or "").lower()
     if re.search(MENS_NICHE, niche):
@@ -212,7 +388,10 @@ def check(L, refresh=False):
             m = re.search(SENIOR_BAD, x or "", re.I)
             if m:
                 return False, "senior living rule: %s '%s' says '%s' (a placement/referral agency, not a facility)" % (kind, x[:90], m.group(0))
+        t = trade_check(L, refresh)              # 12-31: rule 4 too, else a dessert shop passes
+        if t[0] is False: return t
         return True, "senior living rule: no placement/referral/advisor in title or name"
     if niche in ATTY:
-        return atty_check(L, refresh)
-    return None, ""
+        t = trade_check(L, refresh)              # rule 4 first: is it a law office at all?
+        return t if t[0] is False else atty_check(L, refresh)
+    return trade_check(L, refresh)
