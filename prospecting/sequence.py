@@ -161,9 +161,8 @@ def title_line(d, ev):
 
 
 def old_footer(ev):
-    """Name a footer year only when it is really about 3 years old. 01-01-2027 Garbo: with plain 'this year - 3', 2024 became
-    '3 years old' overnight on Jan 1, and "still says 2024" is the line that annoyed owners in late 2026. Counted from July 1."""
-    n = datetime.now(); return int(re.search(r"(\d{4})", ev).group(1)) <= n.year - (3 if n.month >= 7 else 4)
+    """Is the footer year old enough to name? The rule lives in claim_check.old_year(), so the send-time check and the email text always agree."""
+    import claim_check; return claim_check.old_year(claim_check._year(ev), datetime.now())
 
 
 def problem_lines(L):
@@ -1020,6 +1019,8 @@ def queue(limit):
         if not sv: log("NOT VERIFIED skip %s (run site_verify)" % L["domain"]); continue
         if sv.get("verdict") not in ("pass", "call"): log("VERIFY %s skip %s (%s)" % (sv.get("verdict"), L["domain"], sv.get("why", "")[:90])); continue
         if sv.get("claims") == sorted(p[0] for p in L.get("problems") or []): L = dict(L, problems=sv.get("problems") or [])   # cite only claims that held up
+        import claim_check   # 01-01-2027 (Sindri ea33): the only problem is a footer too recent to name -> the email would name no problem. Wait, it counts again once the year is old enough
+        if any(p[0] == "outdated" for p in L.get("problems") or []) and not claim_check.real_kinds(L["problems"], datetime.now()): log("RECENT FOOTER skip %s (no other problem to name)" % L["domain"]); continue
         o = L.get("owner") or {}
         to, fb = pick_to(o, L)
         if not to or not re.fullmatch(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[a-z]{2,}", to.strip().lower()): continue   # 12-07: 'info@psp-lawoffice' (no TLD) slipped through

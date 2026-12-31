@@ -28,12 +28,18 @@ def _year(ev):
     m = re.search(r"(\d{4})", ev or ""); return int(m.group(1)) if m else None
 
 
+def old_year(y, now=None):
+    """THE footer rule, shared with sequence.old_footer(): name a footer year only when it is really about 3 years old. With plain
+    'this year - 3', 2024 became '3 years old' overnight on 01-01-2027, and "still says 2024" annoyed owners in late 2026. Counted from July 1."""
+    n = now or datetime.now(); return bool(y) and y <= n.year - (3 if n.month >= 7 else 4)
+
+
 def real_kinds(problems, now=None):
-    """Kinds that produce a real problem sentence in the email (outdated only when the year is 3+ years old)."""
-    yr = (now or datetime.now()).year; out = []
+    """Kinds that produce a real problem sentence in the email (outdated only when old_year() says so)."""
+    out = []
     for k, _, e in problems or []:
         if k not in ORDER: continue
-        if k == "outdated" and not (_year(e) and _year(e) <= yr - 3): continue
+        if k == "outdated" and not old_year(_year(e), now): continue
         if k not in out: out.append(k)
     return sorted(out, key=ORDER.index)
 
