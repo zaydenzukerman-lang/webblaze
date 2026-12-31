@@ -17,7 +17,8 @@ Now:
            Only a task the bridge really delivered counts as an attempt. Alerts retry in their own process
            (`_alert`), because launchd skips the next 10:00 run while this one is still alive.
   claim <domain> <slug>          Sindri: record a build AFTER it is deployed (the runner re-checks it anyway)
-  finish [--blocked "reason"]    Sindri: done for today (or why fewer than WANT)
+  finish [--blocked "reason"]    Sindri: done for today (or why fewer than WANT). Without a reason it refuses (exit 1)
+                                 while a file, a claim or a previews.json entry is missing
   verify [YYYY-MM-DD]            print the check for a day's claims (exit 1 if any fail); Sindri runs it before DONE
   status [YYYY-MM-DD]            print the manifest
 
@@ -53,7 +54,7 @@ TASK = """DAILY PREVIEWS (automatic, Zayden 2026-12-08): build %(want)d new webs
 HOW THIS RUN IS CHECKED (runner %(self)s, run %(day)s):
 1. Run every preview-builder agent in the FOREGROUND (run_in_background=false; put both Agent calls in ONE message so they run in parallel). Background agents die when your turn ends: that is how 12-08's builds were lost.
 2. After each preview is deployed and live, record it: python3 %(self)s claim <domain> <slug>
-3. When you are done (or can't reach %(want)d), run: python3 %(self)s finish   (or: finish --blocked "exact reason")
+3. When you are done (or can't reach %(want)d), run: python3 %(self)s finish   (or: finish --blocked "exact reason"). If it prints NOT FINISHED, fix what it lists and run it again before you end your turn.
 4. Before you report, run: python3 %(self)s verify   and paste its output. Report a preview as built ONLY if verify says PASS for it.
 The runner re-checks every claim on disk + live and alerts head if anything is missing."""
 
@@ -146,8 +147,8 @@ def http_ok(url):
         return False
 
 
-def check(domain, slug, wait_live=0):
-    """List of problems for one claimed preview ([] = PASS)."""
+def check(domain, slug, wait_live=0, live=True):
+    """List of problems for one claimed preview ([] = PASS). live=False skips the two webblaze.io requests."""
     probs = []
     if not slug or "/" in slug or slug.startswith("."):
         return ["bad slug %r" % slug]
@@ -159,7 +160,8 @@ def check(domain, slug, wait_live=0):
         probs.append("public/%s/email-preview.jpg missing (the email would go out WITHOUT the preview)" % slug)
     url = "https://webblaze.io/%s/" % slug
     end = time.time() + wait_live
-    while True:
+    page = img = not live
+    while live:
         page, img = http_ok(url), http_ok(url + "email-preview.jpg")
         if (page and img) or time.time() >= end:
             break
@@ -177,11 +179,11 @@ def check(domain, slug, wait_live=0):
     return probs
 
 
-def verify(m, wait_live=0):
+def verify(m, wait_live=0, live=True):
     """(ok, lines, problems) for a manifest."""
     lines, problems, passed = [], [], 0
     for c in m["claims"]:
-        p = check(c["domain"], c["slug"], wait_live)
+        p = check(c["domain"], c["slug"], wait_live, live)
         if p:
             problems.append("- %s (%s): %s" % (c["domain"], c["slug"], "; ".join(p)))
             lines.append("FAIL %s https://webblaze.io/%s/ : %s" % (c["domain"], c["slug"], "; ".join(p)))
@@ -423,6 +425,12 @@ def main(a):
         if "--blocked" in a:
             i = a.index("--blocked"); m["blocked"] = " ".join(a[i + 1:]).strip() or "no reason given"
         m["finished"], m["finished_ts"] = datetime.now().isoformat(timespec="seconds"), time.time()
+        # Not closed while something is missing (12-31: finish ran before email-preview.jpg existed and burned the retry).
+        # A page that is only not live yet is fine: the runner waits LIVE_WAIT for GitHub Pages.
+        ok, lines, problems = verify(m, live=False)
+        if not ok and "--blocked" not in a:
+            print("\n".join(["NOT FINISHED, the run is still open. Fix this, then run finish again (or finish --blocked \"exact reason\"):"] + problems))
+            return 1
         save(m)
         ok, lines, problems = verify(m)
         print("\n".join(lines + (["OK"] if ok else ["PROBLEMS:"] + problems)))
