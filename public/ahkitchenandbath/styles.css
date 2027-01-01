@@ -97,7 +97,7 @@ input:focus,select:focus,textarea:focus,.btn:focus-visible,a:focus-visible,butto
 .chip:hover{background:var(--ink);color:#fff}
 .sw{display:flex;flex-wrap:wrap;justify-content:center;gap:var(--g);--g:14px;--c:6}
 .sw.big{--c:5}
-.sw.stone{--c:3;max-width:660px}
+.sw.stone{--c:5}
 .sw button{all:unset;box-sizing:border-box;cursor:pointer;display:block;background:#fff;border:2px solid var(--line);position:relative;text-align:left}
 .sw button{flex:0 0 calc((100% - (var(--c) - 1)*var(--g))/var(--c))}
 .sw button img{width:100%;aspect-ratio:1/1;object-fit:cover}
@@ -159,7 +159,7 @@ body{padding-bottom:64px}
 .tray{bottom:56px;padding:10px 16px}
 .brand span small{display:none}
 }
-@media (max-width:860px){.sw{--c:4}.sw.big{--c:3}}
+@media (max-width:860px){.sw{--c:4}.sw.big,.sw.stone{--c:3}}
 @media (max-width:560px){
 body{font-size:16.5px}
 .cards{grid-template-columns:1fr}

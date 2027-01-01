@@ -120,6 +120,7 @@ def check(root):
     if unused: warns.append(f'{len(unused)} image files not referenced: {unused[:6]}')
     print(f'== {slug}: {len(pages)} pages, {len(slots)} unique content images, {len(fails)} FAIL, {len(warns)} warn')
     for f in fails: print('  FAIL',f)
+    warns.sort(key=lambda w:w.startswith('LOOKS ALIKE'))  # lookalikes last, so the cap never hides another kind
     for w in warns[:25]: print('  warn',w)
     if len(warns)>25: print(f'  ... +{len(warns)-25} more warns')
     return not fails
