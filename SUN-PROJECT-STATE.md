@@ -7,7 +7,7 @@ Last updated: 2026-07-22. Read this first when resuming.
 **WebBlaze**, a web-design agency whose product is **$300/year websites + $100/month SEO** (separate packages).
 Your job: design and *ship* genuinely high-end, conversion-focused client websites — behave like a real
 professional studio, not a cheap Fiverr gig. Work **autonomously**: plan → build → deploy to production →
-verify → iterate. Dad handles money/legal (Zayden is 13, can't hold Stripe/bank accounts himself).
+verify → iterate. Dad handles money/legal.
 
 **The goal / why this matters:** Zayden's north star is to **make his first real money** with WebBlaze. The
 immediate path is the warm lead **"Sun"** (dad's past client) — 3 sister companies = 3 sites = **$900/year**,
@@ -86,7 +86,7 @@ and all real client links are subdomains (DNS live). Bottom line: **pretty `/app
 - WebBlaze = Zayden's agency. Model: **websites $300/YEAR**, **SEO $100/MONTH** (separate packages).
 - Client "Sun" = dad's warm lead. THREE sister companies at 3525 N. Causeway Blvd Ste 900, Metairie LA 70002:
   Sun Mortgage Funding, Sun Premium Financing, Sun Finance Company. = 3 sites = **$900/yr** + optional SEO.
-- Goal: land the first real dollar. Payments via dad's Stripe/FreshBooks (Zayden is 13, can't hold accounts).
+- Goal: land the first real dollar. Payments via dad's Stripe/FreshBooks.
 
 ## ARCHITECTURE
 - Repo: `~/webblaze` (Next.js 16 + Tailwind), deployed to Vercel **scope `hbz-holdings`, project `webblaze`**.
