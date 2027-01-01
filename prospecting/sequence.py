@@ -254,7 +254,7 @@ def biz_name(L):
 
 def name_mismatch(L):
     """Reason string if the greeting name clearly doesn't belong to the address we send to, else "".
-    2026-12-07: kathie.wellman@yahoo.com was greeted "Hi Mark," (name guessed from the website, email found elsewhere)."""
+    2026-12-07: a lead's yahoo.com address (another person's name) was greeted "Hi Mark," (name guessed from the website, email found elsewhere)."""
     first, last = (L.get("owner_first") or "").strip().lower(), (L.get("owner_last") or "").strip().lower()
     if not first: return ""
     local = (L.get("to") or "").split("@")[0].lower(); letters = re.sub(r"[^a-z]", "", local)
@@ -559,7 +559,7 @@ def hold_optouts(db):
             x["status"] = "optout"; x["notes"] = ((x.get("notes") or "") + " | DO-NOT-EMAIL %s: %s" % (now()[:10], why)).strip(" |"); n += 1
             log("DO-NOT-EMAIL -> optout %s (%s)" % (x["domain"], why))
     return n
-# 12-08 (head 1208-033346-a96e): blfmiami.com shared admin@blfmiami.com with a dropped attorney lead. Any lead whose email
+# 12-08 (head 1208-033346-a96e): blfmiami.com shared its admin@ inbox with a dropped attorney lead. Any lead whose email
 # (or own domain) matches a seo/niche_dropped.json entry is the same dropped business: never queued, never sent, no follow-ups.
 NICHE_DROPPED = os.path.join(HERE, "seo", "niche_dropped.json")
 _ND = None
@@ -643,7 +643,7 @@ def hold_instantly_dupes(db):
     return n
 
 # 12-08 (wb-2): cesarhurtadodds.com's only on-site email was its WEB DESIGNER's ("Project carried out by SAI GROUP ...
-# Email: saigroupfl@gmail.com"), so the site track was about to pitch a rival web shop about its own client's site.
+# Email: <their gmail>"), so the site track was about to pitch a rival web shop about its own client's site.
 # Live homepage read: an address that sits in a designer/agency credit is never the business's. Fetch fail = no verdict.
 CREDIT_RE = re.compile(r"(carried out|designed|developed|built|created|made|crafted|maintained|managed|hosted|powered|"
                        r"website|web design|site|seo|marketing)\s+(?:by|:)", re.I)
@@ -715,16 +715,14 @@ def designer_email(L, addr):
 # 12-08 (head 1208-101200-a438): bare "font"/"license" hit soshandyman's old <font size> tag; real license comments say
 # "this font software is licensed under the SIL Open Font License" / "Reserved Font Name".
 FONT_RE = re.compile(r"@font-face|font software|open font licen[cs]e|\bofl\b|reserved font name|typeface|glyph|foundry", re.I)
-BAD_EMAILS = set("""
-saigroupfl@gmail.com impallari@gmail.com wweeiihhuuaanngg@gmail.com anapbm@gmail.com
-""".split())
-BAD_EMAILS.add("human.resources@bettervision.net")   # head 1230-095108-56e6: HR inbox (Frantz EyeCare), this exact address only; ROLE_BAD unchanged
-BAD_EMAILS.add("rugby@flaaccountants.com")   # 12-31 Mimir 0b3a: looks like the web agency that built the site (Rugby America: contact mail joe@rugbyamerica.com, cert CN flaaccountants.rugbyamericadev.com), not the CPA. This address only; no other inbox on the site
-BAD_EMAILS.update(("hpatel@caec.info", "collabs@rejuvalinemedspa.com"))   # 12-31 Garbo ed4b: a doctor at a cataract/eye surgery center (its "Advanced Aesthetics" listing came in as a med spa) + an influencer inbox. These addresses only
+# 01-01-2027 (head e004): this repo is PUBLIC, so the addresses live in bad_emails.local.json (gitignored): {address: why}.
+# Add new ones THERE, never in this file. Missing or empty file = stop: never send without the list.
+BAD_EMAILS = {e.strip().lower() for e in json.load(open(os.path.join(HERE, "bad_emails.local.json"), encoding="utf-8"))}
+if not BAD_EMAILS: raise RuntimeError("bad_emails.local.json is empty: refusing to run without the do-not-use list")
 # One address on 2+ UNRELATED businesses = not this business's inbox (font designers, theme demo addresses, web agencies,
-# placeholders: in leads_maps_master.csv team@keen.io sits on 180 domains, anapbm@ 47, impallari@ 34, you@company.com 29).
+# placeholders: in leads_maps_master.csv one template address sits on 180 domains, two font authors' on 47 and 34, a 'you@' placeholder on 29).
 # Related = same domain label (first 5 letters), a subdomain of it, or same phone. Never blocked: an address on the lead's own
-# (brand) domain, or a freemail whose name spells the lead's domain (espinozachiro@gmail.com on espinozachiro.com).
+# (brand) domain, or a freemail whose name spells the lead's domain (acmechiro@ a freemail, on acmechiro.com).
 SHARED_SRC = [os.path.join(HERE, "leads_maps_master.csv"), LF_LEADS, os.path.join(HERE, "leadfinder", "pool_extra.json"),
               os.path.join(HERE, "seo", "leads.json"), os.path.join(HERE, "seo", "niche_dropped.json")]
 _SHARED = None
@@ -759,7 +757,7 @@ def shared_email(L, addr):
     me = _host(L.get("domain") or L.get("website")); ph = _phone(L.get("phone"))
     loc, dom = a.split("@", 1); full = re.sub(r"[^a-z0-9]", "", me.split(".")[0])
     if dom == me or (dom not in _FREE_ALL and _lab(dom) == _lab(me)): return ""            # on its own (brand) domain
-    if len(full) >= 6 and full in re.sub(r"[^a-z0-9]", "", loc): return ""                 # byersagency@hotmail.com on byersagency.com
+    if len(full) >= 6 and full in re.sub(r"[^a-z0-9]", "", loc): return ""                 # acmeagency@ a freemail, on acmeagency.com
     others = [d for d, p in _shared_index().get(a, {}).items()
               if d != me and _lab(d) != _lab(me) and not d.endswith("." + me) and not me.endswith("." + d)
               and not (ph and p and p == ph)]
@@ -862,7 +860,7 @@ ROLE_LOCAL = re.compile(r"(info|contact|contactus|office|admin|hello|sales|suppo
                         r"accounting|orders|customerservice|webmaster|general|booking|bookings)\d*")
 NEGLECT = {"cert", "insecure", "outdated", "down", "localfile", "placeholder"}
 # 12-17 Garbo wb-4: + "placeholder" (Lorem ipsum left on the live site = template never finished, so the info@ it prints
-# can be template filler too). info@roofing-masters.com (placeholder only) bounced 550 No Such User on 12-17; site-track
+# can be template filler too). roofing-masters.com's info@ (placeholder only) bounced 550 No Such User on 12-17; site-track
 # role inbox + placeholder bounced 3/6 all-time vs personal address + placeholder 0/5. Those leads go to the call list.
 EMAIL_RE = re.compile(r"[a-z0-9](?:[a-z0-9._%+-]{0,62}[a-z0-9_+-])?@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
 GATE_LOG = os.path.join(DIR, "email_gate.json")      # {address: {reason, domain, at}}: every address the gate refused
@@ -988,7 +986,7 @@ def pick_to(o, L):
         first = (o.get("owner_first") or "").lower()
         return next((e for e in xs if first and first in e.split("@")[0].lower()), xs[0] if xs else "")
     best, biz, basis = one(o.get("best_email")), one(L.get("email")), o.get("email_basis", "")
-    def ours(e):   # address must belong to THIS business (federatedtitletrust.com once came with amy@pandoraevents.com)
+    def ours(e):   # address must belong to THIS business (federatedtitletrust.com once came with an events company's address)
         d = e.split("@")[-1].lower(); lab = re.sub(r"[^a-z0-9]", "", L["domain"].split(".")[0].lower()); dl = re.sub(r"[^a-z0-9]", "", d.split(".")[0])
         return d in FREEMAIL or dl[:5] == lab[:5]
     if biz and not ours(biz): biz = ""

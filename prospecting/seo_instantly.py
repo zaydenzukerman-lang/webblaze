@@ -98,7 +98,7 @@ def verify_quality(email):
 
 _FIRST = None
 def first_from_email(email):
-    """sean@hummelaw.com -> 'Sean' when the inbox name is a common first name (Florida registry first-name table)."""
+    """sean@<their domain> -> 'Sean' when the inbox name is a common first name (Florida registry first-name table)."""
     global _FIRST
     if _FIRST is None:
         import sqlite3
@@ -114,7 +114,7 @@ BIG_BRANDS = {"chase.com","bankofamerica.com","wellsfargo.com","statefarm.com","
               "aspendental.com","heartland.com","westernunion.com","ups.com","fedex.com","walgreens.com","cvs.com","walmart.com","homedepot.com"}
 ROLE_BAD = re.compile(r"^(phishing|abuse|security|privacy|legal|compliance|noreply|no-reply|donotreply|postmaster|webmaster|careers|jobs|hr|media|press(?![a-z0-9])|investor)", re.I)
 # 12-08 (head 1208-101200-a438): press only as the whole local part or before a separator (press@, press.office@, press-team@);
-# the bare prefix hit pressurewashcapecoral@gmail.com. Test: python3 seo/test_role_bad.py
+# the bare prefix hit a 'pressurewash...' gmail. Test: python3 seo/test_role_bad.py
 
 
 def ok_lead(L, email):

@@ -291,7 +291,7 @@ _MAIL = {}
 
 
 def takes_mail(dom):
-    """False = no such domain, or it has no mail server (larkin@ikbmarco.comm). A DNS failure counts as True: the send gate asks again."""
+    """False = no such domain, or it has no mail server (a '.comm' typo). A DNS failure counts as True: the send gate asks again."""
     if dom in lf.FREEMAIL: return True
     if dom not in _MAIL:
         import dns.resolver, dns.exception
@@ -315,10 +315,10 @@ def printed_email(pages, ex, domain):
     raw = " ".join(pages.values()).lower(); me = domain.lower().removeprefix("www.")
     got += re.findall(r"[a-z0-9][a-z0-9._%+-]*@" + re.escape(me) + r"(?![a-z0-9.-]*[a-z0-9])", raw)   # their own domain, but only in page code (JSON / scripts)
     lab = re.sub(r"[^a-z0-9]", "", me.split(".")[0])
-    def place_only(e):                                            # miamibankruptcy.net vs info@miamibkc.net: the shared start is only a place name
+    def place_only(e):                                            # miamibankruptcy.net vs an address at miamibkc.net: the shared start is only a place name
         dl = re.sub(r"[^a-z0-9]", "", e.split("@")[-1].split(".")[0]); m = PLACE_START.match(lab)
         if e.split("@")[-1] in lf.FREEMAIL or e.endswith(("@" + me, "." + me)): return False
-        n = (m.end() + 4) if m else 6                             # 6 shared letters (fibrofiberglass.com vs info@fibro.ca), or 4 past the place name
+        n = (m.end() + 4) if m else 6                             # 6 shared letters (fibrofiberglass.com vs an address at fibro.ca), or 4 past the place name
         return dl[:n] != lab[:n]
     got = [e for e in map(lf.clean_email, got) if e and not place_only(e) and not re.search(r"noreply|no-reply|example|wix|sentry|godaddy|wordpress", e) and not seo_instantly.ROLE_BAD.match(e) and not PRINTED_BAD.match(e)]
     return next((e for e in lf.site_contact_email(domain, got)[1] if takes_mail(e.split("@")[-1])), "")

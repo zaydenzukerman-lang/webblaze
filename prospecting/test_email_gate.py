@@ -18,7 +18,7 @@ def eq(got, want, name):
 L = lambda **k: dict(dict(domain="biz.com", email="info@biz.com", problems=[]), **k)
 eq(S.email_gate("info@​biz.com", L()), "non-ASCII", "zero-width space")
 eq(S.email_gate("info@psp-lawoffice", L()), "bad syntax", "no TLD")
-eq(S.email_gate("insuredfl.@gmail.com", L()), "bad syntax", "dot before @")
+eq(S.email_gate("acmefl.@gmail.com", L()), "bad syntax", "dot before @")
 eq(S.email_gate("mail:x@yahoo.com", L()), "bad syntax", "mailto junk")
 eq(S.email_gate("info@bounced.com", L()), "bounced before", "address bounced before")
 eq(S.email_gate("bob@bouncedsite.com", L(domain="bouncedsite.com", email="bob@bouncedsite.com")), "bounced before", "domain bounced before")

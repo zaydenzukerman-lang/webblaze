@@ -1,0 +1,21 @@
+# For search tools only (ripgrep, the Grep tool). Git ignores lead and client data so it can't be published from this
+# public repo, but the team still needs to search it on this Mac. These lines switch it back on for search, not for git.
+!prospecting/**/*.json
+!prospecting/**/*.jsonl
+!prospecting/**/*.csv
+!prospecting/**/*.txt
+!prospecting/**/*.log
+!prospecting/**/*.html
+!prospecting/**/*.md
+!prospecting/**/*.md.*
+!prospecting/**/*.py
+!prospecting/**/*.sh
+!prospecting/**/*.bak*
+!prospecting/backups/
+!prospecting/replies/
+!prospecting/callbriefs/
+!prospecting/sequence/daily-previews/
+!requests/
+!reports/
+!_w/
+!WEBBLAZE-LEADS-BUILD.md

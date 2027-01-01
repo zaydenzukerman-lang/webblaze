@@ -602,7 +602,7 @@ def touched(ch, domain, *emails):
     ds = [d for d in ds if d and d not in SQ._FREE_ALL]
     when = max([ch["em"].get(e, "") for e in es] + [ch["dom"].get(d, "") for d in ds] + [""])
     site = SQ._host(domain)   # replied = THIS business answered: its own domain, or an address on its own domain / a freemail.
-    # A shared platform inbox (support@webador.com sits on dozens of sites) must not flag every site as replied.
+    # A shared platform inbox (a site builder's support@ sits on dozens of sites) must not flag every site as replied.
     replied = site in ch["rdom"] or any(e in ch["rem"] and e.split("@")[-1] in (site, *SQ._FREE_ALL) for e in es)
     if site in ch["dead"]: replied = False
     return (when or "?", replied) if (when or replied) else None
@@ -662,7 +662,7 @@ def verify_site_leads(final, limit, pinned, save=True):
 # Head 1208-145054-5bb0: 37 of the 1,498 audited leads were dropped as "no email" though 20 of them PRINT an address on
 # their own pages (contact/about), which the owner crawl already reads. The Maps sheet just had no email column for them.
 # Use that printed address. Order: personal-looking on their own domain > role inbox on their own domain > a freemail whose
-# name spells the business (taxprotech7@gmail.com on taxprotechcorp.com). sequence.email_gate still applies in full
+# name spells the business (acmetax7@ a freemail, on acmetaxcorp.com). sequence.email_gate still applies in full
 # (role inbox on a neglected site -> call list, MX, bounce history), and bad_email() still rejects designer/font/shared ones.
 JUNK_LOCAL = re.compile(r"(press|example|test|user|name|email|your(name|email)?|wordpress|wp|no-?reply|donotreply|privacy|legal|"
                         r"abuse|postmaster|webmaster|hostmaster|jobs|careers|hr|resume|recruit\w*|unsubscribe|filler|sample|demo)\d*")
@@ -680,7 +680,7 @@ def clean_email(e):
     return e
 def email_is_theirs(domain, e):
     """be31: same rule as sequence.pick_to's ours(): a freemail, or the address domain starts like the business domain.
-    Pool rows often carry a template/placeholder address (team@keen.io on 180 domains, usuario@dominio.com)."""
+    Pool rows often carry a template/placeholder address (one address on 180 domains, 'usuario@')."""
     e = (e or "").strip().lower()
     if "@" not in e: return False
     d = e.split("@")[-1]; lab = re.sub(r"[^a-z0-9]", "", domain.lower().removeprefix("www.").split(".")[0]); dl = re.sub(r"[^a-z0-9]", "", d.split(".")[0])

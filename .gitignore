@@ -49,3 +49,53 @@ prospecting/.*
 prospecting/__pycache__/
 prospecting/HOT-LEADS.txt
 prospecting/REVIEW.txt
+
+# ownerfinder lead/owner data + Sunbiz bulk files — never publish (repo is public)
+prospecting/ownerfinder/data/
+prospecting/ownerfinder/__pycache__/
+
+# 01-01-2027 (head e004): this repo is PUBLIC. Lead, client and reply data never goes in, whatever folder it sits in.
+# Files already tracked (sequence.py, previews.json, own_photos.json...) keep working as normal. Search tools still see all
+# of this through the .ignore file. New code in prospecting/: check it for real addresses before adding it.
+prospecting/**/*.json
+prospecting/**/*.jsonl
+prospecting/**/*.csv
+prospecting/**/*.txt
+prospecting/**/*.log
+prospecting/**/*.html
+prospecting/**/*.md
+prospecting/**/*.md.*
+prospecting/**/*.bak*
+prospecting/**/*.pdf
+prospecting/seo/instantly_campaign_id
+prospecting/sequence/last_send_day
+prospecting/sequence/PAUSED
+prospecting/sequence/daily-previews/
+prospecting/backups/
+prospecting/replies/
+prospecting/callbriefs/
+prospecting/shots/
+prospecting/aditi-photos/
+# scripts with a real lead's address or name in them
+prospecting/brief.py
+prospecting/email_kenaz.py
+prospecting/followup_kenaz.py
+prospecting/followups.py
+prospecting/email_pages.py
+prospecting/email_v2.py
+prospecting/hotlead_followup.sh
+prospecting/lokation_rebook_send.py
+prospecting/timur_send_offer.py
+prospecting/timur_morning_reminder.py
+prospecting/sprint_send.py
+prospecting/scott.py
+prospecting/seo/run_cpa_rerun.py
+# other working data
+ops/*.db
+requests/
+reports/
+WEBBLAZE-LEADS-BUILD.md
+_w/
+.playwright-mcp/
+__pycache__/
+*.bak-*

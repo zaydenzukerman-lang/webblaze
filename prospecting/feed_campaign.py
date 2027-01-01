@@ -9,7 +9,7 @@ in the workspace). Remembers what it fed in .fed_emails so it never double-adds.
 Runs every 2 hours via launchd (com.webblaze.feeder). Manual: python3 feed_campaign.py
 """
 import csv, io, json, os, re, time, urllib.request, urllib.error
-# 2026-11-16: tightened — local part must end alnum (no "insuredfl.@gmail.com"), every domain label
+# 2026-11-16: tightened — local part must end alnum (no "acmefl.@gmail.com"), every domain label
 # must start+end alnum (no "@-uwz8kfngb.iqvuv" / "@-.ztxno"). These passed the old regex, got 400
 # "Invalid email address" from Instantly, were never FED-listed, and retried forever (stuck-3 bug).
 EMAIL_OK = re.compile(r'^[a-z0-9](?:[a-z0-9._%+\-]*[a-z0-9_%+\-])?@(?:[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?\.)+[a-z]{2,}$')
