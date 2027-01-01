@@ -69,6 +69,7 @@ section.s{padding-top:84px;padding-bottom:84px}
 .photo::before{content:"";position:absolute;left:-14px;top:-14px;right:14px;bottom:14px;border:2px solid var(--blue);border-radius:4px;z-index:-1}
 .photo{z-index:0}
 .photo figcaption{font-size:13.5px;color:var(--muted);margin-top:10px}
+.photo:has(figcaption)::before{bottom:auto;height:calc(100% - 32px)}
 figure{margin:0}
 .big{font-family:var(--slab);font-size:clamp(1.3rem,2.2vw,1.75rem);line-height:1.4;color:var(--navy);font-weight:500;margin-bottom:1em}
 /* cards */
