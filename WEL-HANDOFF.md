@@ -270,9 +270,7 @@ get reviewed before they are sent.
 ## Deploy (no Vercel — the whole webblaze.io site is on GitHub Pages)
 Repo `zaydenzukerman-lang/webblaze`, branch `main`, folder `/docs`. `gh` CLI is authed. Deploy:
 ```
-cd ~/webblaze && npm run build && rm -rf docs && cp -R out docs \
-  && touch docs/.nojekyll && printf 'webblaze.io' > docs/CNAME \
-  && git add -A && git commit -m "…" && git pull --rebase origin main && git push origin main
+bash ~/webblaze/sitegen/deploy.sh "message" wemploymentlaw
 ```
 GitHub Pages rebuilds in ~30s. DNS is on Cloudflare (token `~/.cf_webblaze_token`). Vercel token is DEAD — do not use. Full infra notes in `WEBBLAZE-HANDOFF.md`.
 

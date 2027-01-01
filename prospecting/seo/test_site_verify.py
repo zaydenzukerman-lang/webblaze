@@ -1,5 +1,5 @@
 """Tests for site_verify (head 1208-104945-5647): location from the site, 3x slow re-test, browser re-read of claims.
-Offline: no network, no browser (browser results are faked). Cases are real 12-08 hand-check pages.
+Offline: no network, no browser (browser results are faked). Cases follow real 12-08 hand-check pages; phone numbers are made up (area code kept, 200-00xx: 555 would be skipped by the reader).
 Run: python3 seo/test_site_verify.py"""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import site_verify as sv
@@ -10,30 +10,30 @@ def check(name, got, want):
 
 # ---- 1. location: (page text, listing phone, expected zone, expected verdict) ----
 LOC = [
-    ("emuna: (305) 792-1313 AVENTURA, FL 33180", "", "sfl", "pass"),
+    ("emuna: (305) 200-0001 AVENTURA, FL 33180", "", "sfl", "pass"),
     ("Coral Springs, FL 33065 | Call us today", "", "sfl", "pass"),                                     # ZIP only (mvaservicesllc)
-    ("Hours Mon-Fri | Contact", "(954) 437-5414", "sfl", "pass"),                                       # Maps listing phone only
-    ("Stuart, FL 34997 | 561-571-8397 | serving the Treasure Coast and Palm Beaches", "", "sfl", "pass"),  # completebackyard
-    ("Palm City, FL 34990 (772) 781-0900 Winter Garden, FL 34787 (407) 698-5002 roofing in Palm Beach County", "", "near_serves_sfl", "pass"),  # walshroofing
-    ("Sebastian, Florida 32958 (772) 589-0819 service all of Brevard and Indian River counties", "", "near", "hold"),
-    ("Serving all of Southwest Florida 239-284-9166", "", "near", "hold"),                              # kingsofmarble
-    ("Clearwater pavers (727) 688-8614", "", "fl", "hold"),                                             # westfloridapavers
-    ("Panama City (850) 669-7707", "", "fl", "hold"),
-    ("Bickert's HVAC is headquartered in Bath, Pennsylvania, Lehigh Valley", "", "out", "drop"),
-    ("moving company in Houston, TX (281) 607-6820", "", "out", "drop"),
-    ("Palm Desert, CA 92260 (760) 808-5885", "", "out", "drop"),
-    ("Reading's best wildlife control 484-555-0100 x 610-374-2211", "", "out", "drop"),
+    ("Hours Mon-Fri | Contact", "(954) 200-0002", "sfl", "pass"),                                       # Maps listing phone only
+    ("Stuart, FL 34997 | 561-200-0003 | serving the Treasure Coast and Palm Beaches", "", "sfl", "pass"),  # completebackyard
+    ("Palm City, FL 34990 (772) 200-0004 Winter Garden, FL 34787 (407) 200-0005 roofing in Palm Beach County", "", "near_serves_sfl", "pass"),  # walshroofing
+    ("Sebastian, Florida 32958 (772) 200-0006 service all of Brevard and Indian River counties", "", "near", "hold"),
+    ("Serving all of Southwest Florida 239-200-0007", "", "near", "hold"),                              # kingsofmarble
+    ("Clearwater pavers (727) 200-0008", "", "fl", "hold"),                                             # westfloridapavers
+    ("Panama City (850) 200-0009", "", "fl", "hold"),
+    ("Acme HVAC is headquartered in Bath, Pennsylvania, Lehigh Valley", "", "out", "drop"),
+    ("moving company in Houston, TX (281) 200-0010", "", "out", "drop"),
+    ("Palm Desert, CA 92260 (760) 200-0011", "", "out", "drop"),
+    ("Reading's best wildlife control 484-555-0100 x 610-200-0012", "", "out", "drop"),
     ("Florida's Trusted Pressure Washing experts. GET A FREE QUOTE", "", "unknown", "hold"),            # scrubforce homepage alone
     ("Design-build in Boca Raton and Delray Beach", "", "sfl_soft", "pass"),
     # false-positive guards: law-firm 'P.A.', doctor 'MD', toll-free and 555 numbers, a 305 number vs one out-of-state slip
     ("Jacquelyn L. Wooden, PA | Smith, MD | Call Us, OR email | 1-800-555-1234 | (305) 555-0199 | Miami, FL 33130", "", "sfl", "pass"),
-    ("(305) 213-1965 North Miami Beach FL 33160 | we also did a job in Austin, TX", "", "sfl", "pass"),
-    ("Office: (305) 222-8999 | Orlando branch (407) 698-5002 | Tampa (813) 841-3048", "", "mixed", "hold"),
+    ("(305) 200-0013 North Miami Beach FL 33160 | we also did a job in Austin, TX", "", "sfl", "pass"),
+    ("Office: (305) 200-0014 | Orlando branch (407) 200-0005 | Tampa (813) 200-0015", "", "mixed", "hold"),
 ]
 for text, ph, zone, verdict in LOC:
     r = sv.location(text, "", ph)
     check("location zone [%s]" % text[:40], r["zone"], zone); check("location verdict [%s]" % text[:40], sv.LOC_VERDICT[r["zone"]], verdict)
-check("tel: link", sv.location("Call now", '<a href="tel:+1-786-290-7219">Call</a>')["zone"], "sfl")
+check("tel: link", sv.location("Call now", '<a href="tel:+1-786-200-0016">Call</a>')["zone"], "sfl")
 check("schema region", sv.location("", '{"addressRegion": "Texas", "postalCode": "77001"}')["zone"], "out")
 check("zip zones", [sv.zip_zone(z) for z in ("33139", "33440", "34990", "32958", "32801", "77001")], ["sfl", "fl", "near", "near", "fl", None])
 
@@ -71,11 +71,11 @@ def verdict(lead, page):
     real = sv.browser_read; sv.browser_read = fake_read(page)
     try: return sv.verify(dict(lead, domain="x.com"), browser=None)["verdict"]
     finally: sv.browser_read = real
-check("verdict pass", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="(954) 581-8800 © 2018")), "pass")
-check("verdict hold (Tampa)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="(813) 841-3048 © 2018")), "hold")
+check("verdict pass", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="(954) 200-0017 © 2018")), "pass")
+check("verdict hold (Tampa)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="(813) 200-0015 © 2018")), "hold")
 check("verdict drop (out of state)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(text="Houston, TX 77001 © 2018")), "drop")
-check("verdict drop (not reproduced)", verdict(dict(problems=[["brokenimg", 4, "1"]]), dict(text="(305) 534-5555")), "drop")
-check("verdict call (down)", verdict(dict(problems=[["down", 10, "x"]], phone="(954) 288-3729"), dict(loaded=False, error="ERR_NAME_NOT_RESOLVED")), "call")
+check("verdict drop (not reproduced)", verdict(dict(problems=[["brokenimg", 4, "1"]]), dict(text="(305) 200-0018")), "drop")
+check("verdict call (down)", verdict(dict(problems=[["down", 10, "x"]], phone="(954) 200-0019"), dict(loaded=False, error="ERR_NAME_NOT_RESOLVED")), "call")
 check("verdict retry (no load, not down)", verdict(dict(problems=[["outdated", 6, "2018"]]), dict(loaded=False, error="Timeout")), "hold")
 
 # ---- 5. no place on the site -> the Google listing decides (head 1208-113748-e8be) ----
@@ -84,12 +84,12 @@ def verdict_g2(listing):
     real = sv.browser_read; sv.browser_read = fake_read(sv_text)
     try: return sv.verify(dict(domain="x.com", problems=[["outdated", 6, "2018"]]), browser=None, gbp=lambda b, d, n, c: listing)
     finally: sv.browser_read = real
-check("gbp: 305 phone = pass", verdict_g2(dict(found=True, name="Neat with Knight", address="", phone="(305) 502-6391"))["verdict"], "pass")                       # neatwithknight
-check("gbp: Boca address = pass", verdict_g2(dict(found=True, name="Roofing Masters", address="3198 N Federal Hwy, Boca Raton, FL 33431", phone="(561) 589-6386"))["verdict"], "pass")
+check("gbp: 305 phone = pass", verdict_g2(dict(found=True, name="Acme Cleaning", address="", phone="(305) 200-0020"))["verdict"], "pass")                       # neatwithknight
+check("gbp: Boca address = pass", verdict_g2(dict(found=True, name="Acme Roofing", address="100 N Federal Hwy, Boca Raton, FL 33431", phone="(561) 200-0021"))["verdict"], "pass")
 check("gbp: Tampa listing = hold", verdict_g2(dict(found=True, name="X", address="1 Main St, Tampa, FL 33602", phone="(813) 555-0100"))["verdict"], "hold")
-check("gbp: Texas listing = drop", verdict_g2(dict(found=True, name="X", address="1 Main St, Houston, TX 77001", phone="(281) 607-6820"))["verdict"], "drop")
+check("gbp: Texas listing = drop", verdict_g2(dict(found=True, name="X", address="1 Main St, Houston, TX 77001", phone="(281) 200-0010"))["verdict"], "drop")
 check("gbp: no listing = hold", verdict_g2(dict(found=False))["verdict"], "hold")
-check("gbp: why names the listing", verdict_g2(dict(found=True, name="Roofing Masters", address="", phone="(561) 589-6386"))["why"].startswith("Google listing 'Roofing Masters'"), True)
+check("gbp: why names the listing", verdict_g2(dict(found=True, name="Acme Roofing", address="", phone="(561) 200-0021"))["why"].startswith("Google listing 'Acme Roofing'"), True)
 
 # ---- 6. missing values never crash (head 1208-141837-de06: moversofmiami.com 'NoneType'.strip) ----
 # moversofmiami: browser gets 403 (blocked), https re-read fails on the host's cert, http = cPanel default page.
@@ -116,6 +116,6 @@ class _V(sv.Verifier):
 real_v = sv.verify; sv.verify = lambda lead, br: (_ for _ in ()).throw(ValueError())
 try: check("Verifier: empty-message crash -> hold", _V(cache_path="/nonexistent/x.json", save=False).check(dict(domain="x.com", problems=[]))["verdict"], "hold")
 finally: sv.verify = real_v
-check("verdict: lead with None name/city/phone", verdict(dict(problems=[["outdated", 6, "2018"]], name=None, city=None, phone=None), dict(text="(954) 581-8800 \u00a9 2018", title=None)), "pass")
+check("verdict: lead with None name/city/phone", verdict(dict(problems=[["outdated", 6, "2018"]], name=None, city=None, phone=None), dict(text="(954) 200-0017 \u00a9 2018", title=None)), "pass")
 
 print("FAIL:\n  " + "\n  ".join(bad) if bad else "OK: %d location cases + slow/claim/verdict checks" % len(LOC)); sys.exit(1 if bad else 0)

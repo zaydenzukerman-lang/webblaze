@@ -13,9 +13,8 @@ Sun work is done/saved in `SUN-STATE.md` (reference only — don't re-touch unle
 - Repo `~/webblaze` (Next.js). Client sites live in `public/<slug>/` (static HTML). A new slug must be added to the `DEMOS` array in **both** `src/proxy.ts` and `next.config.ts`.
 - **DEPLOY (current — GitHub Pages, no token/login needed):** the apex `webblaze.io` homepage is a **static export hosted on GitHub Pages**, served from repo `zaydenzukerman-lang/webblaze`, branch `main`, folder `/docs`. Deploy =
   ```
-  cd ~/webblaze && npm run build && rm -rf docs && cp -R out docs \
-    && touch docs/.nojekyll && printf 'webblaze.io' > docs/CNAME \
-    && git add -A && git commit -m "…" && git push origin main
+  bash ~/webblaze/sitegen/deploy.sh "message" <slug>     # a client site or preview
+  bash ~/webblaze/sitegen/deploy.sh "message" --site     # homepage, /terms, /privacy, 404
   ```
   GitHub Pages rebuilds in ~1 min. `public/CNAME`=`webblaze.io` + `public/.nojekyll` are committed so they always land in the build. `next.config.ts` has `output:"export"`, `images.unoptimized:true`. GH CLI is already authed (`gh auth status`). No Vercel, no login — the "token that died" was Vercel's; we left it.
 - **DNS (Cloudflare, token `~/.cf_webblaze_token`, zone `38f5574d3d2e456ed8f24ba23682d395`):** apex `webblaze.io` = 4 A records → `185.199.108–111.153` (GitHub Pages), `www` CNAME → `zaydenzukerman-lang.github.io`, DNS-only. **Revert to Vercel** = apex A → `76.76.21.21`, www CNAME → `cname.vercel-dns.com`.
