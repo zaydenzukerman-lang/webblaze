@@ -24,7 +24,7 @@ Sun work is done/saved in `SUN-STATE.md` (reference only — don't re-touch unle
 - **New subdomain** `<slug>.webblaze.io`: (a) Cloudflare CNAME `<slug>` → `cname.vercel-dns.com` DNS-only, zone `38f5574d3d2e456ed8f24ba23682d395`, token `~/.cf_webblaze_token`; (b) attach domain via Vercel API `POST /v10/projects/<projId>/domains`.
 - **Images: Pexels API** key `85gzYeGliCl062HE8cT3bQZRphoW2iaH9pI2oxmLxJ7zE1KTttQe8eXL` — send `Authorization: <key>` header + a normal browser User-Agent, use `src.large2x`, `orientation=landscape|portrait`. Free/commercial/no-attribution.
 - Concierge = dad's Claude Code. Reach via `~/message-concierge.sh "msg"` (SSH to Forest's Mac mini — only works when this machine is on his home Wi-Fi, subnet 192.168.68.x) or GitHub issue `github.com/zaydenzukerman-lang/webblaze/issues/1`.
-- Dad (Forest) owns Vercel/DNS/money. Zayden is 13.
+- Dad (Forest) owns Vercel/DNS/money.
 
 ## 3. DESIGN RULES / FUNDAMENTALS (honor these — I've been failing them)
 1. **Study the client's OWN current site FIRST** — screenshot it, note its fonts, colors, imagery, layout, sections, vibe. **Match/parody its style closely**, then elevate. Don't impose a generic template.

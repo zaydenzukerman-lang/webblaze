@@ -264,8 +264,8 @@ at both sizes reviewed — mobile hero confirmed single-column, not squeezed.
 
 
 Client demo site for **W Employment Law** (a real CA employment law firm), built to pitch them.
-Hosted on **GitHub Pages** at **https://webblaze.io/wemploymentlaw/**. Zayden is 13; his dad
-**Forest** reviews the work and sends the client-facing emails.
+Hosted on **GitHub Pages** at **https://webblaze.io/wemploymentlaw/**. Client-facing emails
+get reviewed before they are sent.
 
 ## Deploy (no Vercel — the whole webblaze.io site is on GitHub Pages)
 Repo `zaydenzukerman-lang/webblaze`, branch `main`, folder `/docs`. `gh` CLI is authed. Deploy:
