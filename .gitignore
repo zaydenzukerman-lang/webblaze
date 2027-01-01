@@ -79,6 +79,7 @@ prospecting/aditi-photos/
 # scripts with a real lead's address or name in them
 prospecting/brief.py
 prospecting/email_kenaz.py
+prospecting/seo/nap_phones.py
 prospecting/followup_kenaz.py
 prospecting/followups.py
 prospecting/email_pages.py
