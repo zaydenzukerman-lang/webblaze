@@ -45,7 +45,12 @@ merceradvisors.com tshc.com hearinglife.com ubreakifix.com
 inspiredclosets.com navsav.com oxstrongmoving.com nuworldtitle.com fla4braces.com
 suddath.com footprintsfloors.com assistinghandsnaples.com assistinghands.com 100percentchiropractic.com
 betterpt.com betterhealthcare.co
+rebath.com bathfitter.com kitchentuneup.com kitchensolvers.com tesla.com sunrun.com sunpower.com servpro.com puroclean.com
+groundworks.com
+promdhealth.com relivehealth.com relivewellington.com
 """.split())
+# 12-20 (Cornifer, head 930f): national franchises/brands seen in the new maps_leadgen niches (kitchen/bath remodel, solar)
+#   + restoration/foundation searches. Their Maps listing count in our cache is <5, so rule 2 never caught them.
 # 12-08 (head 1208-030224-db77) hand-checked: hidden franchise / national brand with no franchise wording on the homepage.
 #   inspiredclosets = 78 showrooms in 30+ states; navsav = Texas HQ, agencies in AL/GA/NY/NC/SC...; oxstrongmoving = /franchising
 #   page + NJ territories; nuworldtitle = offices in PA, NJ, TX + 12 FL; fla4braces = 25 offices (Orthodontic Specialists of FL).
@@ -54,6 +59,8 @@ betterpt.com betterhealthcare.co
 # 12-30 (Hermes, head 1230-092937-f32f), all confirmed: suddath = branches in GA/TX/NC/FL...; footprintsfloors = '150 franchise
 #   territories across 40 states' on its own site; assistinghandsnaples = the Naples franchise of Assisting Hands Home Care (232
 #   locations, no franchise wording on its homepage); 100percentchiropractic = franchise, about 120 clinics in 27 states.
+# 12-31 (Cornifer): promdhealth = 13+ offices in MD/VA/DC/DE/TX/FL; relivewellington = the Wellington office of Relive Health
+#   (relivehealth.com/franchise), its own homepage says nothing about it.
 # Hand-checked groups that are NOT small owner-run FL groups (more than 6 locations, or locations outside Florida) that the
 # Maps count / homepage text can't see. They don't drop a lead on their own; they only block the small-group exception.
 NOT_SMALL = set("""
@@ -129,6 +136,11 @@ def maps_index():
         for v in json.load(open(MAPS_CACHE)).values():
             for r in v.get("results", []):
                 add(r.get("domain"), r.get("maps"), r.get("name"))
+    except Exception:
+        pass
+    try:                                       # 12-31: websites read off listing pages (cards without a Website button)
+        for r in json.load(open(os.path.join(HERE, "place_sites.json"))).values():
+            add(r.get("domain"), r.get("maps"), r.get("name"))
     except Exception:
         pass
     for p in POOLS:
