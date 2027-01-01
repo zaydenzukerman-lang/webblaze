@@ -105,6 +105,22 @@ def mark_sent_day(today, started, sent):
     if bad: log("DAY MARKER NOT WRITTEN (%s)" % "; ".join(bad)); return False
     open(SENT_DAY_FILE, "w").write("%s\nreal run pid %d, started %s ET, sent %d\n" % (today, os.getpid(), s.strftime("%H:%M:%S"), sent))
     return True
+MAIL_ERRS = []           # 01-01-2027 Garbo: temporary Gmail/SMTP failures in THIS run (contact_guard + the send loop)
+MAIL_TRIES_DAY = 3       # a run with such failures leaves the day open for the next 30-min fire, at most this many runs a day (Gmail locks busy IMAP)
+def mail_temporary(e):
+    """True = worth another run today (connection lost, 4xx 'try later'); False = a real refusal (5xx, bad recipient)."""
+    if isinstance(e, smtplib.SMTPServerDisconnected): return True
+    if isinstance(e, smtplib.SMTPResponseException): return 400 <= (e.smtp_code or 0) < 500
+    return isinstance(e, OSError) and not isinstance(e, smtplib.SMTPException)
+def mail_retry_today(today):
+    """Before: Gmail down at 9:30 = 'nothing sent this run', yet the day marker was still written, so the whole send day was lost.
+    True = don't write the marker, the next fire tries again. Safe to repeat: the caps count today's sends and contact_guard reads Gmail Sent."""
+    if not MAIL_ERRS: return False
+    f = SENT_DAY_FILE + ".retry"; old = (open(f).read().split() if os.path.exists(f) else [])
+    n = (int(old[1]) if len(old) == 2 and old[0] == today and old[1].isdigit() else 0) + 1
+    if n >= MAIL_TRIES_DAY: log("MAIL ERRORS %d, try %d of %d -> done for today (%s)" % (len(MAIL_ERRS), n, MAIL_TRIES_DAY, MAIL_ERRS[0])); return False
+    if not os.environ.get("SEQUENCE_SIM"): open(f, "w").write("%s %d\n" % (today, n))
+    log("MAIL ERRORS %d, try %d of %d -> day stays open, next run tries again (%s)" % (len(MAIL_ERRS), n, MAIL_TRIES_DAY, MAIL_ERRS[0])); return True
 PAUSE_LOG = os.path.join(os.path.dirname(PAUSE_FILE), "pause_log.json")
 def caps(day=None):
     """(site_cap, seo_share, daily_cap, cap_followups) for `day` (YYYY-MM-DD, default today)."""
@@ -1522,7 +1538,7 @@ def contact_guard(due, db, dry=False):
     try: ls = open(LEAD_STATUS).read().lower()
     except Exception as e: log("CONTACT GUARD: can't read LEAD-STATUS.md (%s) -> nothing sent this run" % e); return []
     try: M = contact_rules._login()
-    except Exception as e: log("CONTACT GUARD: Gmail login failed (%s) -> nothing sent this run" % e); return []
+    except Exception as e: MAIL_ERRS.append("login: %s" % str(e)[:80]); log("CONTACT GUARD: Gmail login failed (%s) -> nothing sent this run" % e); return []
     keep, tally = [], {}
     def stop(x, n, why, key):
         tally[key] = tally.get(key, 0) + 1
@@ -1540,7 +1556,7 @@ def contact_guard(due, db, dry=False):
             if len(x.get("steps") or []) >= contact_rules.MAX_UNANSWERED: stop(x, n, "already %d steps" % len(x["steps"]), "cap"); continue
             try: h = contact_rules.history(addrs, [x["domain"]], M)
             except Exception as e:
-                tally["error"] = tally.get("error", 0) + 1
+                tally["error"] = tally.get("error", 0) + 1; MAIL_ERRS.append("history: %s" % str(e)[:80])
                 log("CONTACT GUARD %s: Gmail history failed (%s) -> not sent this run (no strike)" % (x["domain"], str(e)[:120])); continue
             if n == 0:
                 why = contact_rules.verdict(h, cold_first=True)
@@ -1562,7 +1578,7 @@ def contact_guard(due, db, dry=False):
 def send(dry, any_time=False):
     why = None if any_time else send_gate()
     if why: print("[%s ET] send skipped: %s" % (time.strftime("%Y-%m-%d %H:%M"), why)); return   # stdout = cron log only, no sequence.log noise
-    started = real_miami_now()                                   # 12-22: kernel clock at run start, for mark_sent_day()
+    MAIL_ERRS.clear(); started = real_miami_now()                                   # 12-22: kernel clock at run start, for mark_sent_day()
     if os.path.exists(PAUSE_FILE):
         log("PAUSED (%s) -> nothing sent" % open(PAUSE_FILE).read().splitlines()[1:2]); print(open(PAUSE_FILE).read()); return
     db = jload(DB, []); check(db, save=True); db = jload(DB, [])
@@ -1669,9 +1685,13 @@ def send(dry, any_time=False):
             if n == 0:
                 s = set(jload(LF_SENT, [])); s.add(x["domain"]); jsave(LF_SENT, sorted(s))
             jsave(DB, db); time.sleep(20)
-        except Exception as e: log("SEND FAILED %s: %s" % (x["to"], e))
-    if smtp: smtp.quit()
-    mark_sent_day(today, started, sent_n)   # 12-21: later fires today skip (a crash before here = the next fire retries; caps stop doubles). 12-22: real runs only
+        except Exception as e:
+            log("SEND FAILED %s: %s" % (x["to"], e))
+            if mail_temporary(e): MAIL_ERRS.append("send: %s" % str(e)[:80])
+    try:
+        if smtp: smtp.quit()
+    except Exception: pass                                       # 01-01-2027: a dropped connection also fails on quit(); the emails are already saved
+    if not mail_retry_today(today): mark_sent_day(today, started, sent_n)   # 12-21: later fires today skip (a crash before here = the next fire retries; caps stop doubles). 12-22: real runs only
 
 
 def status():

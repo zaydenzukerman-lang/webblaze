@@ -69,6 +69,7 @@ prospecting/**/*.bak*
 prospecting/**/*.pdf
 prospecting/seo/instantly_campaign_id
 prospecting/sequence/last_send_day
+prospecting/sequence/last_send_day.retry
 prospecting/sequence/PAUSED
 prospecting/sequence/daily-previews/
 prospecting/backups/

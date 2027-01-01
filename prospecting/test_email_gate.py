@@ -32,7 +32,8 @@ eq(S.email_gate("info@biz.com", L(problems=[["mobile", 6, ""]])), "", "role inbo
 eq(S.email_gate("owner@gmail.com", L(email="owner@gmail.com", problems=[["insecure", 7, ""]])), "", "freemail on neglected site")
 eq(S.email_gate("info@biz.com", None, first_touch=False), "", "follow-up: syntax/MX/bounce only")
 
-for d, want in [("2026-12-08", (4, 4, 10, False)), ("2026-12-09", (2, 2, 5, True)), ("2026-12-11", (2, 2, 5, True)), ("2026-12-14", (4, 4, 10, False))]:
+full, half = (S.SITE_CAP, S.SEO_SHARE, S.DAILY_CAP, False), (S.SITE_CAP // 2, S.SEO_SHARE // 2, S.DAILY_CAP // 2, True)   # 01-01-2027: from the live caps (changed 12-16), not hardcoded
+for d, want in (("2026-12-08", full), ("2026-12-09", half), ("2026-12-11", half), ("2026-12-14", full)):
     eq("" if S.caps(d) == want else "caps %s = %s" % (d, S.caps(d)), "", "caps " + d)
 
 def mk(i, day, b):
