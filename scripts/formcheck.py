@@ -10,6 +10,8 @@ Usage: python3 ~/webblaze/scripts/formcheck.py <slug> [more...] | --unsent   [--
 Handles step-by-step forms (walks Next until the last step) and pickers (onsubmit="return false" + a link that
 prefills the contact page: follows the link). Several slugs = one browser process per slug, 240 s cap each.
 A form that opens a map in a new tab (directions) is OK; a new tab to anywhere else is a FAIL to look at.
+NOTHING LEAVES THIS MAC: any submit to another server is stopped and answered here, and reported as a FAIL
+("really sends to ..."). Learned 2027-01-02: three test submits reached a client's real HubSpot form.
 Exit 1 if any form navigates to an error, throws, or shows no message.
 """
 import os, sys, re, glob, threading, http.server, socketserver, functools, hashlib
@@ -17,8 +19,32 @@ from playwright.sync_api import sync_playwright
 
 ROOT = os.path.expanduser("~/webblaze")
 PORT = 8765 + os.getpid() % 500
-DIALOGS, TABS = [], []
+DIALOGS, TABS, SENT = [], [], []
 MAPS = re.compile(r"https://(www\.google\.com/maps|maps\.google\.com|maps\.apple\.com)/")
+
+
+def guard(rt):
+    """Stop everything that would hand form data to another server: any non-GET, and any page change off this site."""
+    q = rt.request
+    if q.url.startswith((f"http://127.0.0.1:{PORT}/", "data:", "blob:", "about:")):
+        return rt.continue_()
+    main_nav = False
+    if q.is_navigation_request():
+        try: main_nav = q.frame.parent_frame is None
+        except Exception: main_nav = True      # a page still opening: treat as the main page
+    try: body = q.post_data or ""
+    except Exception: body = ""                # binary
+    leak = any(x in q.url + body for x in ("test@example.com", "test%40example.com", "3055550123"))   # our test data
+    if not q.is_navigation_request() and not leak:
+        f = q.frame                            # an embedded map or calendar talking to its own server: not our form
+        if f.parent_frame and f.url.startswith("http") and not f.url.startswith(f"http://127.0.0.1:{PORT}/"):
+            return rt.continue_()
+    if q.method in ("GET", "HEAD") and not main_nav and not leak:
+        return rt.continue_()                  # fonts, maps, photos, embedded calendars loading
+    if q.method != "OPTIONS":
+        SENT.append(f"{q.method} {q.url.split('?')[0][:110]}")
+    rt.fulfill(status=200, content_type="application/json", body="{}",
+               headers={"Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*", "Access-Control-Allow-Methods": "*"})
 
 
 def serve():
@@ -52,6 +78,7 @@ FILL = """(form) => {
   const vis = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
   for (const el of form.querySelectorAll('input, textarea, select')) {
     if (!vis(el) || el.disabled || el.readOnly) continue;
+    if (el.tabIndex < 0 && (el.getAttribute('aria-hidden') === 'true' || el.closest('[aria-hidden=true]'))) continue;   // spam trap: a person can't reach it
     const t = (el.type || '').toLowerCase(), n = (el.name + ' ' + el.id + ' ' + (el.placeholder||'')).toLowerCase();
     if (['hidden','submit','button','reset','file','image'].includes(t)) continue;
     if (t === 'radio') { if (!form.querySelector(`input[type=radio][name="${el.name}"]:checked`)) el.click(); continue; }
@@ -82,7 +109,7 @@ def test(page, base, path):
         if not form.is_visible():
             # hidden forms (modals) count only if something opens them; skip
             res.append((path, i, "SKIP", "form not visible on load")); continue
-        before = page.inner_text("body"); DIALOGS.clear(); TABS.clear()
+        before = page.inner_text("body"); DIALOGS.clear(); TABS.clear(); SENT.clear()
         errs = []
         page.on("pageerror", lambda e: errs.append(str(e)[:120]))
         url0 = page.url
@@ -117,6 +144,8 @@ def test(page, base, path):
             except Exception as e:
                 res.append((path, i, "FAIL", f"submit click failed: {str(e)[:80]}")); continue
         page.wait_for_timeout(1200)
+        if SENT:
+            res.append((path, i, "FAIL", f"really sends to {SENT[0]} (stopped here, nothing was sent)")); continue
         invalid = form.evaluate("f => [...f.elements].filter(e => e.willValidate && !e.checkValidity()).map(e => e.name || e.id || e.type)") if page.url == url0 else []
         if page.url.split("#")[0] != url0.split("#")[0]:
             st = page.evaluate("() => document.title")
@@ -148,6 +177,16 @@ def test(page, base, path):
     return res
 
 
+def new_page(b):
+    ctx = b.new_context(viewport={"width": 1366, "height": 900}, service_workers="block")
+    ctx.on("dialog", lambda d: (DIALOGS.append(d.message), d.dismiss()))
+    ctx.route("**/*", guard)     # first = lowest priority: the maps rule below wins
+    # maps answered here: from Europe Google shows a cookie page first, and the address is all we need to see
+    ctx.route(MAPS, lambda rt: rt.fulfill(status=200, content_type="text/html", body="map"))
+    page = ctx.new_page(); ctx.on("page", lambda t: TABS.append(t)); page.set_default_timeout(8000)
+    return page
+
+
 def main():
     a = sys.argv[1:]
     if "--unsent" in a:
@@ -174,11 +213,7 @@ def main():
     bad = 0
     with sync_playwright() as p:
         b = p.chromium.launch()
-        ctx = b.new_context(viewport={"width": 1366, "height": 900})
-        ctx.on("dialog", lambda d: (DIALOGS.append(d.message), d.dismiss()))
-        # maps answered here: from Europe Google shows a cookie page first, and the address is all we need to see
-        ctx.route(MAPS, lambda rt: rt.fulfill(status=200, content_type="text/html", body="map"))
-        page = ctx.new_page(); ctx.on("page", lambda t: TABS.append(t)); page.set_default_timeout(8000)
+        page = new_page(b)
         for slug in slugs:
             if not slug or not os.path.isdir(f"{ROOT}/docs/{slug}"):
                 print(f"FAIL {slug!r}: no such preview in docs/", flush=True); bad += 1; continue
