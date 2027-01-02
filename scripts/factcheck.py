@@ -9,10 +9,11 @@
 3. Prints  FACT = a number, price, year, phone, email, or Capitalised Name that is nowhere on their site
            CODE = raw html/entities a visitor can see on OUR page (always a bug: fix it)
            LINE = a sentence where most word groups are nowhere on their site (= we wrote it)
+           GOV  = how many IRS form/publication names were left out of FACT (official titles, not claims; --all-lines lists them)
 A hit is a LEAD, not a verdict: general filler is fine, a claim about the business is not. Read each one.
 Exit 2 = could not read the live site (never the same as clean), 1 = facts or code to read, 0 = none (LINEs can still be listed: read them).
 """
-import html, json, os, re, sys, time
+import html, json, os, re, sys, time, unicodedata
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit, urldefrag
 
@@ -23,7 +24,18 @@ SKIP_EXT = re.compile(r"\.(pdf|jpe?g|png|gif|webp|svg|docx?|xlsx?|zip|mp4|ics|cs
 CODE = re.compile(r'</?(?:div|p|a|span|li|ul|br|strong|h\d)\b[^>]*>|&(?:amp|nbsp|lt|gt|quot|#\d+);|-->|^(?:begin|end) (?:"|inner|internal)|\{\{|\bundefined\b|\[object ')
 VOID = {"br", "img", "input", "meta", "link", "hr", "source", "area", "base", "col", "embed", "track", "wbr"}
 BLOCK = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "dt", "dd", "div", "section", "figcaption", "blockquote",
-         "summary", "label", "option", "button", "tr", "ul", "article", "br", "a"}
+         "summary", "label", "option", "button", "tr", "ul", "article", "br", "a", "title"}
+# our own buttons and helper text: never a claim about the business
+UI = re.compile(r"\b(?:skip to (?:main )?content|(?:open|view) (?:in|on) google maps|view (?:service|project|details)|send us a message|read more|book details)\b", re.I)
+GOV = re.compile(r"(?:Form|Inst|Publ?|Publication|Instructions?)\.? (?:for )?[A-Z0-9][\w/ ().,-]{0,40}")
+NAME = r"[A-Z][a-z]+(?:[A-Z][a-z]+)*(?:['’][a-z]+)?"   # LoBue, McDonald, Aren't
+NAMES = re.compile(r"(?<![.!?] )(?<!^)\b%s(?:[ -]%s)+|\b[A-Z]{3,}\b" % (NAME, NAME))
+FRAC = re.compile(r"(?<![\d/])(\d+)\s?/\s?(\d+)(?![\d/])")
+PHONE = re.compile(r"(?<![\d+])(?:\+?1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]+\d{4}(?!\d)")
+TIME = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)(?![\d:])")
+CENTS = re.compile(r"(?<=\d)\.00(?!\d)")   # $125.00 = $125
+ONES = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
 
 
 class Text(HTMLParser):
@@ -34,9 +46,9 @@ class Text(HTMLParser):
     def handle_starttag(self, t, a):
         a = dict(a); cls = (a.get("class") or "").lower()
         if t in BLOCK and t != "a": self.out.append("")
-        elif t in ("a", "span", "small"): self.out[-1] += " "   # chips and icon rows sit side by side, not glued together
+        elif t in ("a", "span", "small", "b", "strong"): self.out[-1] += " "   # chips and icon rows sit side by side, not glued together
         if t in VOID: return
-        s = t in ("script", "style", "noscript", "nav", "footer", "svg", "iframe", "select") or "banner" in cls or a.get("aria-hidden") == "true" and t != "span"
+        s = t in ("script", "style", "noscript", "nav", "footer", "svg", "iframe", "select") or "banner" in cls or cls.startswith("skip") or a.get("aria-hidden") == "true" and t != "span"
         self.stack.append((t, s)); self.skip += s
 
     def handle_endtag(self, t):
@@ -44,7 +56,7 @@ class Text(HTMLParser):
         while self.stack:
             n, s = self.stack.pop(); self.skip -= s
             if n == t: break
-        if t in ("a", "span", "small"): self.out[-1] += " "
+        if t in ("a", "span", "small", "b", "strong"): self.out[-1] += " "
         if t in BLOCK and t != "a": self.out.append("")
 
     def handle_data(self, d):
@@ -54,6 +66,75 @@ class Text(HTMLParser):
 def words(s):
     s = html.unescape(s).lower().replace("’", "'").replace("&", " and ")
     return re.findall(r"[a-z0-9]+(?:'[a-z]+)?", s)
+
+
+def fractions(s):
+    """'1/4' and the single character for it read the same."""
+    return re.sub(r"[\u00bc-\u00be\u2150-\u215e]", lambda m: " " + unicodedata.normalize("NFKC", m[0]).replace("\u2044", "/"), s)
+
+
+def spelled(n):
+    """24 -> ('twenty', 'four'); None from 100 up."""
+    if 1 <= n <= 19: return (ONES[n - 1],)
+    if 20 <= n <= 99: return (TENS[n // 10 - 2],) + ((ONES[n % 10 - 1],) if n % 10 else ())
+
+
+def compare(pages, ours):
+    """pages = {url: text of their site}, ours = {page: html}. Returns facts, lines, code, gov."""
+    lw = [w for t in pages.values() for w in words(t) + ["|"]]
+    L3 = set(zip(lw, lw[1:], lw[2:])); L2 = set(zip(lw, lw[1:])); lset = {re.sub(r"'s$", "", w) for w in lw} | set(lw)
+    digits, fracs = set(), set()
+    for t in pages.values():
+        t = CENTS.sub("", fractions(t)); fracs |= set(FRAC.findall(t))
+        for x in re.findall(r"[\d(][\d\s().,/-]*\d|\d", t):
+            d = re.sub(r"\D", "", x); digits.add(d)
+            if len(d) <= 4: digits |= set(re.findall(r"\d+", x))   # '9-5' also says 9 and 5
+    alldig = " ".join(digits); ltxt = " ".join(pages.values()).lower()
+
+    def said(d, after):
+        """Is this number on their site, as digits or spelled out in front of the same word?"""
+        if d in digits or len(d) >= 5 and d in alldig: return True
+        sp = spelled(int(d)) if len(d) < 3 else None
+        nxt = words(after)[:1]
+        return bool(sp and nxt and (sp + tuple(nxt) in (L2 if len(sp) == 1 else L3)))
+
+    facts, lines, code, gov = {}, {}, {}, {}
+    for rel, src in ours.items():
+        P = Text(); P.feed(src)
+        for blk in P.out:
+            blk = re.sub(r"\s+", " ", blk).strip()
+            if not blk: continue
+            m = CODE.search(blk)
+            if m: code.setdefault(rel, blk[max(0, m.start() - 40):m.end() + 60])
+            if GOV.fullmatch(blk): gov.setdefault(rel, []).append(blk); continue
+            run = 0   # card numerals 01 02 03 ... 11 12: only a run that starts at 01 and never skips
+            for x in re.findall(r"(?<![\d$.,/-])\d\d(?![\d%,/-])", blk):
+                if int(x) == run + 1: run += 1
+            numerals = {"%02d" % i for i in range(1, run + 1)}
+            for sent in re.split(r"(?<=[a-z0-9)][.!?])\s+(?=[A-Z\"“])", blk):
+                add = lambda kind, v: facts.setdefault((kind, v), []).append((rel, sent))
+                w = words(sent); txt = CENTS.sub("", fractions(UI.sub(" | ", sent)))
+                for e in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", sent):
+                    if e.lower().rstrip(".") not in ltxt: add("email", e)
+                num = txt
+                for m in FRAC.finditer(txt):
+                    if m.groups() not in fracs and not "".join(m.groups()) in digits: add("number", m[0])
+                num = FRAC.sub(" | ", num)
+                for m in TIME.finditer(num):   # 9:00 = 9
+                    if not said(m[1], "") or m[2] != "00" and not said(m[2], ""): add("number", m[0])
+                num = TIME.sub(" | ", num)
+                for m in PHONE.finditer(num):
+                    if not said(re.sub(r"\D", "", m[0])[-10:], ""): add("number", m[0].strip())
+                num = PHONE.sub(" | ", num)
+                for m in re.finditer(r"\$?\d[\d,.()\s-]*\d%?|\$?\d%?", num):
+                    n = m[0].strip()
+                    if n not in numerals and not said(re.sub(r"\D", "", n), num[m.end():]): add("number", n)
+                for nm in NAMES.findall(txt):
+                    if [x for x in words(nm) if re.sub(r"'s$", "", x) not in lset]: add("name", nm)
+                if len(w) >= 6:
+                    g = list(zip(w, w[1:], w[2:])); cov = sum(x in L3 for x in g) / len(g)
+                    if cov < 0.5: lines.setdefault(sent, [cov, set()])[1].add(rel)
+    return facts, lines, code, gov
 
 
 def crawl(domain, maxn):
@@ -122,40 +203,18 @@ def main(a):
     if not dom: print("FAIL no domain for %s in previews.json, pass --domain" % slug); return 2
     pages, left = live(dom, int(opt("--max", 150)), "--refresh" in a)
     if not pages: print("FAIL could not read %s: NOTHING was checked" % dom); return 2
-    lw = [w for t in pages.values() for w in words(t) + ["|"]]
-    L3 = set(zip(lw, lw[1:], lw[2:])); lset = set(lw)
-    digits = {re.sub(r"\D", "", x) for t in pages.values() for x in re.findall(r"[\d(][\d\s().,/-]*\d|\d", t)}
-    alldig = " ".join(digits); ltxt = " ".join(pages.values()).lower()
-    print("%s vs %s: read %d live pages (%d words)%s" % (slug, dom, len(pages), len(lw), ", %d MORE NOT READ (raise --max)" % left if left else ""))
-    facts, lines, code = {}, {}, {}
-    for dp, _, fs in os.walk(base):
-        for fn in fs:
-            if not fn.endswith(".html"): continue
-            rel = os.path.relpath(dp, base); P = Text(); P.feed(open(os.path.join(dp, fn), encoding="utf-8").read())
-            for blk in P.out:
-                blk = re.sub(r"\s+", " ", blk).strip()
-                if not blk: continue
-                m = CODE.search(blk)
-                if m: code.setdefault(rel, blk[max(0, m.start() - 40):m.end() + 60])
-                for sent in re.split(r"(?<=[a-z0-9)][.!?])\s+(?=[A-Z\"“])", blk):
-                    w = words(sent)
-                    for e in re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", sent):
-                        if e.lower().rstrip(".") not in ltxt: facts.setdefault(("email", e), []).append((rel, sent))
-                    for n in re.findall(r"\$?\d[\d,.()\s-]*\d%?|\$?\d%?", sent):
-                        d = re.sub(r"\D", "", n)
-                        if d not in digits and not (len(d) >= 5 and d in alldig): facts.setdefault(("number", n.strip()), []).append((rel, sent))
-                    for nm in re.findall(r"(?<![.!?] )(?<!^)\b[A-Z][a-z]+(?:[ -][A-Z][a-z]+)+|\b[A-Z]{3,}\b", sent):
-                        miss = [x for x in words(nm) if x not in lset]
-                        if miss: facts.setdefault(("name", nm), []).append((rel, sent))
-                    if len(w) >= 6:
-                        g = list(zip(w, w[1:], w[2:])); cov = sum(x in L3 for x in g) / len(g)
-                        if cov < 0.5: lines.setdefault(sent, [cov, set()])[1].add(rel)
+    ours = {os.path.relpath(os.path.join(dp, fn) if fn != "index.html" else dp, base): open(os.path.join(dp, fn), encoding="utf-8").read()
+            for dp, _, fs in os.walk(base) for fn in sorted(fs) if fn.endswith(".html")}
+    facts, lines, code, gov = compare(pages, ours)
+    print("%s vs %s: read %d live pages (%d words)%s" % (slug, dom, len(pages), sum(len(words(t)) for t in pages.values()), ", %d MORE NOT READ (raise --max)" % left if left else ""))
     for rel, x in sorted(code.items()): print("CODE raw code shown as text on %-26s %s" % (rel, x))
     for (k, v), where in sorted(facts.items()):
         print("FACT %-6s %-28s %-26s x%d  %s" % (k, v[:28], where[0][0][:26], len(where), where[0][1][:130]))
     if "--facts-only" not in a:
         for s, (cov, where) in sorted(lines.items(), key=lambda x: (sorted(x[1][1])[0], x[1][0])):
             print("LINE %3d%% %-26s %s%s" % (cov * 100, sorted(where)[0][:26], "(x%d pages) " % len(where) if len(where) > 1 else "", s[:400 if "--all-lines" in a else 240]))
+    for rel, g in sorted(gov.items()):
+        print("GOV  %d IRS form/publication names on %s left out%s" % (len(g), rel, ": " + "; ".join(sorted(set(g))) if "--all-lines" in a else ""))
     print("%s: %d facts + %d lines not found on their site" % (slug, len(facts), len(lines)))
     return 1 if facts or code else 0
 

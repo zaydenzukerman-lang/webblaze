@@ -230,3 +230,6 @@ h1,h2,h3,h4{font-family:var(--serif);color:var(--navy);line-height:1.2;font-weig
 }
 
 @media (min-width:1021px){.himg{margin-right:calc((min(1180px,100vw - 40px) - 100vw)/2)}}
+
+.upd{background:var(--mist);border:1px solid var(--line);padding:20px 22px;margin:0 0 28px}
+.upd p:last-child{margin-bottom:0}
