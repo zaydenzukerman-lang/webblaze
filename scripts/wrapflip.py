@@ -11,7 +11,7 @@ or give the row slack (smaller gap/padding) and re-run. Confirm a fix with clswh
 
 Usage: python3 ~/webblaze/scripts/wrapflip.py <slug> [more]      (pages of docs/<slug>; public/<slug> paths test public/)
        python3 ~/webblaze/scripts/wrapflip.py --all               (every noindex preview in docs/)
-Exit 1 if any flip is found."""
+Exit 1 if any flip is found, 2 = NOT CHECKED (no such preview, or a page did not load)."""
 import sys, os, glob, asyncio
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import a11ycheck
@@ -68,7 +68,7 @@ async def check_page(browser, port, rel, sem):
         try:
             a, b = await asyncio.gather(measure(browser, port, rel, True), measure(browser, port, rel, False))
         except Exception as e:
-            return rel, [f"NOTE could not load: {str(e).splitlines()[0][:100]}"], 0
+            return rel, [f"NOT CHECKED, did not load: {(str(e) or type(e).__name__).splitlines()[0][:100]}"], None
     hits = {}
     for w in WIDTHS:
         for k, fb in a[w].items():
@@ -85,19 +85,19 @@ async def check_page(browser, port, rel, sem):
 
 
 async def run(slugs):
-    srv = a11ycheck.serve(); port = srv.server_address[1]; flips = 0; sem = asyncio.Semaphore(6)
+    srv = a11ycheck.serve(); port = srv.server_address[1]; flips = lost = 0; sem = asyncio.Semaphore(6)
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         tasks = {slug: [asyncio.ensure_future(check_page(browser, port, rel, sem)) for rel in pages_of(slug)] for slug in slugs}
         for slug in slugs:                            # all pages run in parallel; print site by site in order
             res = await asyncio.gather(*tasks[slug])
-            n = sum(c for _, _, c in res); flips += n
+            n = sum(c or 0 for _, _, c in res); flips += n; lost += sum(c is None for _, _, c in res)
             print(f"{slug}: {len(res)} pages, {n} flipping rows")
             for rel, ls, _ in res:
                 for l in ls: print(f"   /{rel}  {l}")
         await browser.close()
     srv.shutdown()
-    return flips
+    return flips, lost
 
 
 def main(argv):
@@ -110,9 +110,11 @@ def main(argv):
     else:
         slugs = [os.path.basename(os.path.abspath(a)) for a in argv if not a.startswith("--")]
     if not slugs: print(__doc__); return 2
-    flips = asyncio.run(run(slugs))
-    print(f"TOTAL flipping rows: {flips}")
-    return 1 if flips else 0
+    gone = [s for s in slugs if not pages_of(s)]
+    if gone: print("NOT CHECKED: no pages in " + ", ".join(gone)); return 2
+    flips, lost = asyncio.run(run(slugs))
+    print(f"TOTAL flipping rows: {flips}" + (f", {lost} pages NOT CHECKED" if lost else ""))
+    return 1 if flips else 2 if lost else 0
 
 
 if __name__ == "__main__":
