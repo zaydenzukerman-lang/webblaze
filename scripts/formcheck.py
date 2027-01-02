@@ -40,7 +40,8 @@ def form_pages(slug, all_pages):
         forms = [f for f in forms if 'role="search"' not in f[:200]]
         if not forms:
             continue
-        sig = hashlib.md5("|".join(sorted(set(re.findall(r'name="([^"]+)"', "".join(forms))))).encode()).hexdigest()
+        lang = (re.search(r'<html[^>]*\blang="?([a-z]{2})', t, re.I) or ["", "en"])[1].lower()   # a Spanish copy of a form is its own form
+        sig = hashlib.md5("|".join([lang] + sorted(set(re.findall(r'name="([^"]+)"', "".join(forms))))).encode()).hexdigest()
         if all_pages or sig not in seen:
             seen.add(sig)
             out.append("/" + os.path.relpath(p, f"{ROOT}/docs").replace("index.html", ""))
@@ -132,7 +133,7 @@ def test(page, base, path):
         new = [l.strip() for l in after.splitlines() if l.strip() and l.strip() not in before]
         if DIALOGS:
             new = ["[alert] " + DIALOGS[0]] + new
-        hit = [l for l in new if re.search(r"preview|not sent|nothing was sent|wasn.t sent|demo", l, re.I)]
+        hit = [l for l in new if re.search(r"preview|not sent|nothing was sent|wasn.t sent|demo|vista previa|no se envi", l, re.I)]
         msg = (hit[0] if hit else " / ".join(new))[:160]
         if errs:
             res.append((path, i, "FAIL", "JS error: " + errs[0]))
