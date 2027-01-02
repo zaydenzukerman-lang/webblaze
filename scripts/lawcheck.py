@@ -49,6 +49,7 @@ def check(root):
         # 12-20: scraped text decoded with the wrong charset shows 'Â ' / 'â€™' / 'Ã©' on the page (overseastax had 45). Fix: replace 'Â\xa0'->'\xa0', 'Â '->' ', or re-fetch as utf-8.
         mj=re.findall(r'Â|â€|Ã[©±¡³­¼¶§]|ï»¿',re.sub(r'<style[^>]*>.*?</style>','',body,flags=re.S))
         if mj: fails.append(f'{rel}: {len(mj)} garbled characters (mojibake, e.g. "{mj[0]}")')
+        if (n:=len(re.findall(r'<main\b|role=["\']main\b',t,re.I)))!=1: warns.append(f'{rel}: {n} <main> (need 1: wrap everything between header and footer, screen readers jump to it)')
         if not re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\'][^"\']{20,}',t,re.I): warns.append(f'{rel}: no/short meta description')
         dm=re.search(r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']{20,})',t,re.I)
         if dm: descs[html.unescape(dm.group(1).strip())].append(rel)
