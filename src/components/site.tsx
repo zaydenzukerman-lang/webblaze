@@ -264,7 +264,7 @@ export function Footer() {
           </div>
         </div>
         <div className="mt-14 flex flex-col gap-3 border-t border-[var(--noir-line)] pt-6 text-xs text-[var(--on-noir-soft)] sm:flex-row sm:items-center sm:justify-between">
-          <span>© 2026 WebBlaze. All rights reserved.</span>
+          <span>© 2027 WebBlaze. All rights reserved.</span>
           <span>Designed &amp; built in-house.</span>
         </div>
       </div>
