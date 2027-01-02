@@ -58,6 +58,7 @@ def probe(u):
                 r2 = subprocess.run(["curl", "-s", "-k", "-o", "/dev/null", "-w", "%{http_code}", "-L", "--max-time", "20", "--connect-timeout", "8", "-A", UA, u],
                                     capture_output=True, text=True)
                 if r2.stdout[:1] in "23": code = "CERT" + r2.stdout
+        if code == "400" and re.match(r"https?://([\w-]+\.)?(facebook|instagram)\.com/", u): code = "403"   # both answer 400 to EVERY script (even /nasa)
         best = (code, final)
         if code[:1] in "23" or code in BLOCKISH or code.startswith(("CERT", "NOHOST")): break
     return best

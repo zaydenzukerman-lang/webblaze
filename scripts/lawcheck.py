@@ -9,7 +9,9 @@ try:
     from PIL import Image
 except ImportError:
     # Homebrew python has no Pillow; macOS /usr/bin/python3 does. Re-run there so the look-alike check works.
-    if sys.executable!='/usr/bin/python3' and os.path.exists('/usr/bin/python3'):
+    # Once only: /usr/bin/python3 calls itself .../Xcode.app/.../python3, so comparing paths looped forever without Pillow.
+    if not os.environ.get('LAWCHECK_RERUN') and os.path.exists('/usr/bin/python3'):
+        os.environ['LAWCHECK_RERUN']='1'
         os.execv('/usr/bin/python3',['/usr/bin/python3',os.path.abspath(__file__)]+sys.argv[1:])
     Image=None; print('warn: Pillow missing, look-alike check OFF')
 IMGEXT=('.webp','.jpg','.jpeg','.png','.avif','.gif')

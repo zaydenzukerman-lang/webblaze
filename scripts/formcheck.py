@@ -68,7 +68,9 @@ FILL = """(form) => {
 
 
 def test(page, base, path):
-    res = []
+    res, nav = [], []
+    # the page's own status code: a form that POSTs to a static page gets 405/501, whose title never says "404"
+    page.on("response", lambda r: nav.append(r.status) if r.request.is_navigation_request() and r.frame == page.main_frame else None)
     page.goto(base + path, wait_until="domcontentloaded", timeout=20000)
     n = page.locator("form:not([role=search])").count()
     for i in range(n):
@@ -115,8 +117,8 @@ def test(page, base, path):
         invalid = form.evaluate("f => [...f.elements].filter(e => e.willValidate && !e.checkValidity()).map(e => e.name || e.id || e.type)") if page.url == url0 else []
         if page.url.split("#")[0] != url0.split("#")[0]:
             st = page.evaluate("() => document.title")
-            resp_ok = "404" not in st.lower() and "not found" not in page.inner_text("body")[:500].lower()
-            res.append((path, i, "OK" if resp_ok else "FAIL", f"navigated to {page.url.replace(base,'')} [{st[:50]}]")); continue
+            resp_ok = (nav or [0])[-1] < 400 and "404" not in st.lower() and "not found" not in page.inner_text("body")[:500].lower()
+            res.append((path, i, "OK" if resp_ok else "FAIL", f"navigated to {page.url.replace(base,'')} [{st[:50]}] http {(nav or ['?'])[-1]}")); continue
         after = page.inner_text("body")
         new = [l.strip() for l in after.splitlines() if l.strip() and l.strip() not in before]
         if DIALOGS:

@@ -53,3 +53,4 @@ for fp in files:
 n=sum(len(v) for v in broken.values())
 print('files scanned',len(files),'broken refs',n,'in',len(broken),'files')
 for f in sorted(broken): print(f,'->',sorted(broken[f])[:8])
+sys.exit(1 if n or not files else 0)   # a folder with no pages is a typo, not a pass
