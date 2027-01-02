@@ -9,6 +9,7 @@ Usage: python3 ~/webblaze/scripts/formcheck.py <slug> [more...] | --unsent   [--
   default: one page per distinct form signature (field names); --all-pages tests every page.
 Handles step-by-step forms (walks Next until the last step) and pickers (onsubmit="return false" + a link that
 prefills the contact page: follows the link). Several slugs = one browser process per slug, 240 s cap each.
+A form that opens a map in a new tab (directions) is OK; a new tab to anywhere else is a FAIL to look at.
 Exit 1 if any form navigates to an error, throws, or shows no message.
 """
 import os, sys, re, glob, threading, http.server, socketserver, functools, hashlib
@@ -16,7 +17,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = os.path.expanduser("~/webblaze")
 PORT = 8765 + os.getpid() % 500
-DIALOGS = []
+DIALOGS, TABS = [], []
+MAPS = re.compile(r"https://(www\.google\.com/maps|maps\.google\.com|maps\.apple\.com)/")
 
 
 def serve():
@@ -79,7 +81,7 @@ def test(page, base, path):
         if not form.is_visible():
             # hidden forms (modals) count only if something opens them; skip
             res.append((path, i, "SKIP", "form not visible on load")); continue
-        before = page.inner_text("body"); DIALOGS.clear()
+        before = page.inner_text("body"); DIALOGS.clear(); TABS.clear()
         errs = []
         page.on("pageerror", lambda e: errs.append(str(e)[:120]))
         url0 = page.url
@@ -119,6 +121,13 @@ def test(page, base, path):
             st = page.evaluate("() => document.title")
             resp_ok = (nav or [0])[-1] < 400 and "404" not in st.lower() and "not found" not in page.inner_text("body")[:500].lower()
             res.append((path, i, "OK" if resp_ok else "FAIL", f"navigated to {page.url.replace(base,'')} [{st[:50]}] http {(nav or ['?'])[-1]}")); continue
+        if TABS:   # e.g. "Get directions" opens the map in a new tab: the visitor does see something
+            tab = TABS[0]
+            try: tab.wait_for_url(re.compile("^https?:"), wait_until="commit", timeout=8000)
+            except Exception: pass
+            u = tab.url; tab.close()
+            good = MAPS.match(u) and not errs
+            res.append((path, i, "OK" if good else "FAIL", ("JS error: " + errs[0]) if errs else "opens a new tab: " + u[:110])); continue
         after = page.inner_text("body")
         new = [l.strip() for l in after.splitlines() if l.strip() and l.strip() not in before]
         if DIALOGS:
@@ -166,7 +175,9 @@ def main():
         b = p.chromium.launch()
         ctx = b.new_context(viewport={"width": 1366, "height": 900})
         ctx.on("dialog", lambda d: (DIALOGS.append(d.message), d.dismiss()))
-        page = ctx.new_page(); page.set_default_timeout(8000)
+        # maps answered here: from Europe Google shows a cookie page first, and the address is all we need to see
+        ctx.route(MAPS, lambda rt: rt.fulfill(status=200, content_type="text/html", body="map"))
+        page = ctx.new_page(); ctx.on("page", lambda t: TABS.append(t)); page.set_default_timeout(8000)
         for slug in slugs:
             if not slug or not os.path.isdir(f"{ROOT}/docs/{slug}"):
                 print(f"FAIL {slug!r}: no such preview in docs/", flush=True); bad += 1; continue
