@@ -64,15 +64,17 @@ def main(argv):
             for fp in pages:
                 rel = os.path.relpath(fp, root).replace("index.html", "")
                 ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
-                pg = ctx.new_page(); sizes = []
-                pg.on("requestfinished", lambda r: sizes.append((r.sizes()["responseBodySize"] + r.sizes()["responseHeadersSize"], r.resource_type, r.url)))
+                pg = ctx.new_page(); reqs = []
+                # only note the request here: asking for its size inside the event can lose the race with ctx.close(),
+                # which printed a stray traceback and dropped that file from the page weight
+                pg.on("requestfinished", lambda r: reqs.append(r))
                 try:
                     pg.add_init_script(f"({OBS})()")
                     pg.goto(f"http://127.0.0.1:{port}/{rel}", wait_until="load", timeout=45000)
                     try: pg.wait_for_load_state("networkidle", timeout=8000)
                     except Exception: pass
                     pg.wait_for_timeout(600); res = pg.evaluate(READ)
-                    first = len(sizes); sres = None
+                    first = len(reqs); sres = None
                     if scroll:
                         for _ in range(80):
                             if pg.evaluate("() => { window.scrollBy(0, 700); return innerHeight + scrollY >= document.documentElement.scrollHeight - 2; }"): break
@@ -81,6 +83,7 @@ def main(argv):
                         try: pg.wait_for_function("() => [...document.images].every(i => i.complete)", timeout=15000)
                         except Exception: pass
                         pg.wait_for_timeout(400); sres = pg.evaluate(READ)
+                    sizes = [(z["responseBodySize"] + z["responseHeadersSize"], q.resource_type, q.url) for q in list(reqs) for z in [q.sizes()]]
                 except Exception as e:
                     print(f"  ERR {rel}: {str(e).splitlines()[0]}"); fails += 1; ctx.close(); continue
                 ctx.close()
